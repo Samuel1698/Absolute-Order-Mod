@@ -101,7 +101,7 @@ final class FilterPanelRenderer {
             context.text(
                     Minecraft.getInstance().font,
                     namedCount == 0 ? Component.translatable("gui.chestseparators.blocked", blockedCount)
-                            : Component.translatable("gui.chestseparators.named_draft_label"),
+                            : Component.translatable("gui.chestseparators.named_rule_label"),
                     (int) ((listX + 8) / scaleC),
                     (int) ((listY + 13) / scaleC),
                     0xFFFF5555,

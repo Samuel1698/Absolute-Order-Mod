@@ -73,18 +73,9 @@ public final class FilterPriority {
      *
      * <p>Groups smaller than their item list simply run out of exact matches and fall back to the nearest
      * slot, which is the same order read from a shorter row. Shared by every placement path so the shift,
-     * hopper, grab and deposit routes all lay items out in the same order.
+     * hopper, grab and deposit routes all lay items out in the same order. Named rules outrank
+     * generic rules before this within-group score is considered.
      */
-    public static int slotPreference(Map<Integer, SlotWhitelist> whitelists, int slotIndex, String itemId) {
-        if (whitelists == null) return Integer.MAX_VALUE;
-        SlotWhitelist whitelist = whitelists.get(slotIndex);
-        if (whitelist == null) return Integer.MAX_VALUE;
-        int itemRank = whitelist.allowedItems().indexOf(itemId);
-        if (itemRank < 0) return Integer.MAX_VALUE;
-        return Math.abs(positionInGroup(whitelists, slotIndex, whitelist) - itemRank);
-    }
-
-    /** Named rules outrank generic rules, then use the established within-group order. */
     public static int slotPreference(Map<Integer, SlotWhitelist> whitelists, int slotIndex, ItemStack stack) {
         if (whitelists == null) return Integer.MAX_VALUE;
         SlotWhitelist filter = whitelists.get(slotIndex);

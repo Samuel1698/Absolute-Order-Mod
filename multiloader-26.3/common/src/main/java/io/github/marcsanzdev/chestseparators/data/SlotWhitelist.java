@@ -14,7 +14,7 @@ import net.minecraft.network.codec.StreamCodec;
 
 // Represents the whitelist configuration for a single inventory slot.
 // Includes a groupId to visually and logically link multiple slots together.
-// targetCount retains a minimum number of each listed item across the filter group's inventory slots.
+// targetCount retains a minimum number of each winning matching rule across the filter group's inventory slots.
 // 0 preserves the original behaviour: all matching items in filtered inventory slots are protected
 // from mod-triggered automatic deposits. Non-inventory container filters ignore this value.
 public record SlotWhitelist(
@@ -26,8 +26,8 @@ public record SlotWhitelist(
         int targetCount,
         List<ItemMatchRule> matchingRules) {
 
-    // Keep a cached type-only view for the legacy call sites until all gameplay
-    // and UI paths have migrated. Never widen a named rule into a type-only rule.
+    // Preserve the legacy type-only accessor for compatibility and tests. Runtime matching
+    // uses matchingRules(); never widen a named rule into a type-only rule.
     public SlotWhitelist {
         matchingRules = List.copyOf(matchingRules);
         allowedItems = matchingRules.stream()

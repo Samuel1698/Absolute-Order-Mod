@@ -41,6 +41,12 @@ public final class InventorySlotRefill {
             List<ItemStack> stacks,
             Map<Integer, SlotWhitelist> filters,
             ToIntFunction<ItemStack> inventoryMax) {
+        return refillStacks(stacks, filters, inventoryMax, (source, target) -> {});
+    }
+
+    /** Report the exact source/target pairs to a caller replaying vanilla pickup clicks. */
+    public static boolean refillStacks(List<ItemStack> stacks, Map<Integer, SlotWhitelist> filters,
+            ToIntFunction<ItemStack> inventoryMax, java.util.function.BiConsumer<Integer, Integer> onMove) {
         if (filters == null || filters.isEmpty() || stacks.size() < Inventory.INVENTORY_SIZE) return false;
         boolean changed = false;
         // Named homes get first access to unfiltered stacks. At each specificity,
@@ -50,7 +56,7 @@ public final class InventorySlotRefill {
                 SlotWhitelist filter = filters.get(target);
                 ItemStack home = stacks.get(target);
                 if (ItemStackFilterMatcher.specificity(filter, home) != specificity) continue;
-                changed |= topUp(stacks, filters, target, home, inventoryMax);
+                changed |= topUp(stacks, filters, target, home, inventoryMax, onMove);
             }
             for (int target = 9; target < Inventory.INVENTORY_SIZE; target++) {
                 SlotWhitelist filter = filters.get(target);
@@ -65,8 +71,9 @@ public final class InventorySlotRefill {
                     stacks.set(target, extra.copyWithCount(take));
                     extra.shrink(take);
                     stacks.set(source, extra.isEmpty() ? ItemStack.EMPTY : extra);
+                    onMove.accept(source, target);
                     changed = true;
-                    changed |= topUp(stacks, filters, target, stacks.get(target), inventoryMax);
+                    changed |= topUp(stacks, filters, target, stacks.get(target), inventoryMax, onMove);
                     break;
                 }
             }
@@ -75,7 +82,8 @@ public final class InventorySlotRefill {
     }
 
     private static boolean topUp(List<ItemStack> stacks, Map<Integer, SlotWhitelist> filters,
-            int target, ItemStack home, ToIntFunction<ItemStack> inventoryMax) {
+            int target, ItemStack home, ToIntFunction<ItemStack> inventoryMax,
+            java.util.function.BiConsumer<Integer, Integer> onMove) {
         boolean changed = false;
         var rule = ItemStackFilterMatcher.matchedRule(filters.get(target), home);
         int limit = Math.min(home.getMaxStackSize(), inventoryMax.applyAsInt(home));
@@ -89,6 +97,7 @@ public final class InventorySlotRefill {
             extra.shrink(take);
             stacks.set(source, extra.isEmpty() ? ItemStack.EMPTY : extra);
             stacks.set(target, home);
+            onMove.accept(source, target);
             changed = true;
         }
         return changed;

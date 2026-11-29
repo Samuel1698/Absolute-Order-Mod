@@ -286,6 +286,5 @@
   "gui.chestseparators.named_type_entry": "%s (%s)",
   "gui.chestseparators.named_only_entry": "Name only: %s",
   "gui.chestseparators.named_rule_counts": "Types: %s | Named: %s",
-  "gui.chestseparators.named_draft_label": "Named rules (preview only)",
-  "message.chestseparators.named_draft_not_ready": "Named rules cannot be saved until transfer support is ready."
+  "gui.chestseparators.named_rule_label": "Custom-name matching"
 }

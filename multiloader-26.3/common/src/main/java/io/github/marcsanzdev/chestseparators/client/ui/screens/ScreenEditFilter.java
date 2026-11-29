@@ -96,7 +96,6 @@ public class ScreenEditFilter extends AbstractEditorScreen {
                 null,
                 0xFF2D852D,
                 () -> {
-                    if (!allowDraftSave()) return;
                     ChestConfigManager.getInstance().saveWhitelistSnapshot();
                     editor.saveCurrentGroup();
                     session.selectedSlots.clear();
@@ -146,7 +145,6 @@ public class ScreenEditFilter extends AbstractEditorScreen {
                 null,
                 0xFF2D852D,
                 () -> {
-                    if (!allowDraftSave()) return;
                     ChestConfigManager.getInstance().saveWhitelistSnapshot();
                     editor.saveCurrentGroup();
                     session.selectedSlots.clear();
@@ -497,15 +495,6 @@ public class ScreenEditFilter extends AbstractEditorScreen {
         return !session.originalItemsSnapshot.equals(session.currentAllowedItems);
     }
 
-    private boolean allowDraftSave() {
-        if (editor.canSaveCurrentGroup()) return true;
-        session.isUnsavedPopupOpen = false;
-        session.isExpelPopupOpen = false;
-        editor.showStatus(Component.translatable("message.chestseparators.named_draft_not_ready"), ChatFormatting.RED);
-        editor.playClickSound(0.8f);
-        return false;
-    }
-
     private void beginExtractedImport() {
         pendingImport = new NamedItemImport(editor.extractRulesFromSelection());
         if (editor.searchBox != null) editor.searchBox.setFocused(false);
@@ -830,7 +819,6 @@ public class ScreenEditFilter extends AbstractEditorScreen {
                 ModTextures.ICON_SM_SAVE,
                 UiColors.SURFACE_DARK,
                 () -> {
-                    if (!allowDraftSave()) return;
                     // Check whether saving will cause existing items to be expelled.
                     boolean willExpel = false;
 
@@ -840,23 +828,18 @@ public class ScreenEditFilter extends AbstractEditorScreen {
                             && session.ruleShift
                             && session.ruleHopper) {
 
-                        for (int slotIdx : session.selectedSlots) {
-                            if (slotIdx >= 0
-                                    && slotIdx
-                                            < editor.accessor.getHandler().slots.size()) {
-                                net.minecraft.world.item.ItemStack stack = editor.accessor
-                                        .getHandler()
-                                        .getSlot(slotIdx)
-                                        .getItem();
-                                if (!stack.isEmpty()) {
-                                    String id = net.minecraft.core.registries.BuiltInRegistries.ITEM
-                                            .getKey(stack.getItem())
-                                            .toString();
-                                    if (!session.currentAllowedItems.contains(id)) {
-                                        willExpel = true;
-                                        break;
-                                    }
-                                }
+                        var rules = session.currentAllowedItems.stream()
+                                .map(ItemMatchRuleStorage::decodeEntry).toList();
+                        for (var slot : editor.accessor.getHandler().slots) {
+                            if (!session.selectedSlots.contains(ChestSeparatorsEditor.slotKey(slot))) continue;
+                            // The server expels from block containers, not the player's inventory.
+                            if (slot.container instanceof net.minecraft.world.entity.player.Inventory) continue;
+                            var stack = slot.getItem();
+                            if (!stack.isEmpty()
+                                    && io.github.marcsanzdev.chestseparators.util.ItemStackFilterMatcher.bestMatchIndex(
+                                            rules, stack) < 0) {
+                                willExpel = true;
+                                break;
                             }
                         }
                     }

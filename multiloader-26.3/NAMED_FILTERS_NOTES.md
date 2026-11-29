@@ -123,3 +123,57 @@ Build from `multiloader-26.3` with Java 25:
   lightweight Minecraft/whitelist stand-ins passed. This is not a full
   Minecraft API compile, mixin application test, or gameplay test. Run the
   usual Java 25 Gradle tests/build and regression-test ordinary filters.
+
+## Patch 0027 — container routing, previews, and save enablement
+
+- Removes the editor's temporary draft-only save restriction, including Save
+  and Exit, and replaces its obsolete preview-only label. Server and client
+  invalid-item checks now match the actual stack and its custom name.
+- `FilteredTransfer` plans server-side Auto Deposit and Pull and the client's
+  Pull preview against copied stack lists. It prefers type + name, name only,
+  then type only within each candidate inventory. Within the same specificity
+  it merges component-identical stacks first, then fills empty homes in rule
+  order. Auto Deposit still visits nearby containers nearest-first. Positive
+  Pull targets are counted per winning rule per group, not per registry ID.
+- Shift-Pull explicitly bypasses quantity limits and spills into unreserved
+  main/hotbar slots (including inactive filters), not active nonmatching
+  filters. This replaces vanilla `Inventory.add`, whose filter-aware context
+  is now restricted to pickups. Pull no longer targets hidden armor/offhand
+  slots. The server and preview use the same planner. Normal manual equipment
+  filters are unchanged. Check this intentional routing change in regression
+  tests, including when no filters are present.
+- Open-container Push still uses vanilla menu clicks. Actual refill replays
+  the same source/target plan as the snapshot preview; both deposit passes
+  honor specificity, identical stack components, and slot capacity. Container
+  group packing, the client prediction and the final previews use the same
+  winning rule's rank. Hopper insertion and invalid-item expulsion are also
+  name-aware. No gameplay call sites use the type-only `allowedItems()` view.
+- Still a development build with version `2.1.0-fork.1`. Use identical patched
+  client and server JARs in the isolated test environment. Older builds cannot
+  interpret encoded named rules; no protocol negotiation or downgrade support
+  has been added. Back up test configurations before writing named entries.
+  Exact plain-text custom-name comparison is intended for literal anvil names;
+  locale-dependent translated components have not been verified.
+- Isolated Java 21 test harness (real matcher, transfer planner, rule priority,
+  refill and protection helpers with lightweight Minecraft/whitelist stubs):
+  42 assertions passed. Java 25 Gradle build, mixin runtime application and
+  real gameplay have not been verified for 0027. User reported 0026 tests pass.
+
+### Required manual checks before tagging 2.2.0-fork.1
+
+1. Import the same color shulker boxes named XX and YY using all three modes;
+   save, reopen, restart, copy/paste, undo/redo, and apply named/empty presets.
+2. Test explicit named homes overlapping generic filters: pickup, refill,
+   main-inventory and hotbar Shift-click, number-key displacement, manual
+   placement, full named homes and fallback. No unwanted hotbar drain.
+3. Normal Pull with Keep: 1/16/All, distinct named rules of the same item
+   type, and name-only rules across different item types. Compare preview with
+   actual transfer. Shift-Pull must bypass caps but preserve active filters.
+4. Push and Auto Deposit: named vs unnamed, same name/different item type,
+   wrong name/case, full slots, retained quantities and preview consistency.
+   Different shulker contents must never merge just because names match.
+5. Hopper insertion, expulsion warning and actual behavior, 27/54-slot Ender
+   Chest (including lower half), normal and double chests, and shulker filters.
+6. Repeat with matching client/server builds on the standalone WSL 26.3
+   server; relog and restart it, and verify a second player's private filters
+   and shared containers. Verify legacy type-only filters and empty presets.

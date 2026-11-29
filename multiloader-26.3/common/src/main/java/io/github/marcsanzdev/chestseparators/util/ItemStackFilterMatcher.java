@@ -41,6 +41,17 @@ public final class ItemStackFilterMatcher {
         return matchedRule(filter, stack) != null;
     }
 
+    /** Group packing uses the user's configured rule order, with unmatched stacks last. */
+    public static int packingRank(SlotWhitelist filter, ItemStack stack) {
+        int rank = bestMatchIndex(filter.matchingRules(), stack);
+        return rank < 0 ? Integer.MAX_VALUE : rank;
+    }
+
+    /** Count a stack toward exactly one winning rule, including for name-only rules across item types. */
+    public static int countForRule(ItemMatchRule rule, SlotWhitelist filter, ItemStack stack) {
+        return rule != null && stack != null && rule.equals(matchedRule(filter, stack)) ? stack.getCount() : 0;
+    }
+
     public static int bestMatchIndex(List<ItemMatchRule> rules, ItemStack stack) {
         if (stack.isEmpty()) return -1;
         return ItemMatchRule.bestMatchIndex(
