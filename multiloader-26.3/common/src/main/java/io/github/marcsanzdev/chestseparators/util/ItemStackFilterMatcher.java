@@ -1,0 +1,33 @@
+package io.github.marcsanzdev.chestseparators.util;
+
+import io.github.marcsanzdev.chestseparators.data.ItemMatchRule;
+import java.util.List;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.ItemStack;
+
+/** Shared Minecraft-side adapter for name-aware filter predicates. */
+public final class ItemStackFilterMatcher {
+    private ItemStackFilterMatcher() {}
+
+    /**
+     * Read only the real custom-name component, never the localized default item
+     * name. Compare its plain text exactly (including case and whitespace).
+     */
+    public static String customName(ItemStack stack) {
+        if (stack.isEmpty()) return null;
+        var name = stack.get(DataComponents.CUSTOM_NAME);
+        return name == null ? null : name.getString();
+    }
+
+    public static boolean matches(ItemMatchRule rule, ItemStack stack) {
+        if (stack.isEmpty()) return false;
+        return rule.matches(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), customName(stack));
+    }
+
+    public static int bestMatchIndex(List<ItemMatchRule> rules, ItemStack stack) {
+        if (stack.isEmpty()) return -1;
+        return ItemMatchRule.bestMatchIndex(
+                rules, BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), customName(stack));
+    }
+}

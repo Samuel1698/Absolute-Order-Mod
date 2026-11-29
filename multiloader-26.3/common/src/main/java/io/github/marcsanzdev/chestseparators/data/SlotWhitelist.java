@@ -30,6 +30,11 @@ public record SlotWhitelist(
         this(groupId, allowedItems, allowManual, allowShift, allowHopper, 0);
     }
 
+    /** Legacy filters are ordered type-only rules. Named rules are not stored yet. */
+    public List<ItemMatchRule> matchingRules() {
+        return allowedItems.stream().map(ItemMatchRule::itemType).toList();
+    }
+
     // Codec used for saving this data into the world's NBT files (.mca) and Item Data Components.
     // target_count is optional so worlds saved before this field still load (defaulting to 0).
     public static final Codec<SlotWhitelist> CODEC = RecordCodecBuilder.create(instance -> instance.group(
