@@ -10,6 +10,8 @@
 ![License](https://img.shields.io/badge/License-MIT-3DA639?style=for-the-badge)
 [![Build](https://github.com/marcsanz-dev/Absolute-Order-Mod/actions/workflows/build.yml/badge.svg)](https://github.com/marcsanz-dev/Absolute-Order-Mod/actions/workflows/build.yml)
 
+> **Community fork — Minecraft 26.3 (Fabric):** `2.2.0-fork.1` adds named-item filters and empty presets on top of the inventory improvements in `2.1.0-fork.1`. See [fork release instructions](FORK_RELEASE_26_3.md). The upstream multi-loader overview below is retained for reference; the new named-filter features are only in `multiloader-26.3`. This is not an official upstream release.
+
 **Absolute Order** (formerly *Chest Separators*) is an inventory-organization mod built around a **Virtual Overlay System**: instead of crafting physical dividers that waste slots, it paints separators and per-slot filters directly onto the container GUI, and enforces those filters server-side for real item-routing behavior (shift-click, hoppers, auto-deposit).
 
 Version **2.0 — "The Liftoff Update"** rebuilt the project from a single Fabric mod into **one shared codebase that ships for Fabric, NeoForge and Forge across nine Minecraft versions** (1.12.2 → 26.2), spanning five distinct rendering eras.

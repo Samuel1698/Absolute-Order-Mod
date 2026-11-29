@@ -5,6 +5,11 @@ import io.github.marcsanzdev.chestseparators.client.EditorState;
 import io.github.marcsanzdev.chestseparators.client.ModTextures;
 import io.github.marcsanzdev.chestseparators.client.ui.ChestSeparatorsEditor;
 import io.github.marcsanzdev.chestseparators.client.ui.UiColors;
+import io.github.marcsanzdev.chestseparators.client.ui.UiTheme;
+import io.github.marcsanzdev.chestseparators.client.ui.FilterEntryPresentation;
+import io.github.marcsanzdev.chestseparators.data.ItemMatchRule;
+import io.github.marcsanzdev.chestseparators.data.ItemMatchRuleStorage;
+import io.github.marcsanzdev.chestseparators.data.NamedItemImport;
 import io.github.marcsanzdev.chestseparators.client.ui.widgets.ActionIconButtonWidget;
 import io.github.marcsanzdev.chestseparators.client.ui.widgets.CustomWidget;
 import io.github.marcsanzdev.chestseparators.client.ui.widgets.WideButtonWidget;
@@ -32,6 +37,7 @@ public class ScreenEditFilter extends AbstractEditorScreen {
     /** How long a row takes to shrink away after being dragged out of the filter onto the grid. */
     static final long DELETE_MS = 220L;
 
+    private NamedItemImport pendingImport;
     private final FilterPanelRenderer panelRenderer;
     private final FilterClickHandler clickHandler;
     private io.github.marcsanzdev.chestseparators.client.ui.widgets.InventoryRetentionSlider quantitySlider;
@@ -49,7 +55,7 @@ public class ScreenEditFilter extends AbstractEditorScreen {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        return quantitySlider != null && quantitySlider.mouseDragged(mouseX, button);
+        return pendingImport != null || (quantitySlider != null && quantitySlider.mouseDragged(mouseX, button));
     }
 
     public void stopRetentionDrag() {
@@ -63,6 +69,7 @@ public class ScreenEditFilter extends AbstractEditorScreen {
     @Override
     public void init() {
         super.init();
+        pendingImport = null;
         session.isUnsavedPopupOpen = false;
         session.isExpelPopupOpen = false;
 
@@ -234,7 +241,7 @@ public class ScreenEditFilter extends AbstractEditorScreen {
      */
     private void drawGhostRow(
             GuiGraphicsExtractor context, String itemId, int gx, int gy, float presence, float shrink, boolean danger) {
-        Item item = BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.tryParse(itemId));
+        Item item = FilterEntryPresentation.item(itemId);
         if (item == null) return;
 
         Minecraft client = Minecraft.getInstance();
@@ -267,7 +274,7 @@ public class ScreenEditFilter extends AbstractEditorScreen {
 
         context.item(item.getDefaultInstance(), 3, 1);
 
-        String name = item.getName(item.getDefaultInstance()).getString();
+        String name = FilterEntryPresentation.label(itemId).getString();
         context.pose().pushMatrix();
         float textScale = 0.75f;
         context.pose().scale(textScale, textScale);
@@ -488,6 +495,102 @@ public class ScreenEditFilter extends AbstractEditorScreen {
         return !session.originalItemsSnapshot.equals(session.currentAllowedItems);
     }
 
+    private void beginExtractedImport() {
+        pendingImport = new NamedItemImport(editor.extractRulesFromSelection());
+        if (editor.searchBox != null) editor.searchBox.setFocused(false);
+        if (editor.whitelistSearchBox != null) editor.whitelistSearchBox.setFocused(false);
+        session.pendingDragItem = null;
+        session.reorderDragItem = null;
+        session.isDraggingMainScroll = false;
+        session.isDraggingListScroll = false;
+        stopRetentionDrag();
+        if (pendingImport.current() == null) finishExtractedImport();
+    }
+
+    private void finishExtractedImport() {
+        List<String> additions = pendingImport.additionsTo(session.currentAllowedItems);
+        pendingImport = null;
+        if (additions.isEmpty()) {
+            editor.showStatus(Component.translatable("message.chestseparators.no_new_items_found"), ChatFormatting.RED);
+            editor.playClickSound(0.8f);
+        } else {
+            ChestConfigManager.getInstance().saveWhitelistSnapshot();
+            session.currentAllowedItems.addAll(additions);
+            editor.playClickSound(1.2f);
+            editor.updateWhitelistSearchCache();
+        }
+    }
+
+    private int importWidth() { return Math.min(280, layout.screenWidth - 12); }
+    private int importX() { return (layout.screenWidth - importWidth()) / 2; }
+    private int importY() { return (layout.screenHeight - 132) / 2; }
+    private static final ItemMatchRule.Mode[] IMPORT_MODES = {
+        ItemMatchRule.Mode.ITEM_TYPE, ItemMatchRule.Mode.ITEM_TYPE_AND_NAME, ItemMatchRule.Mode.CUSTOM_NAME
+    };
+    private static final String[] IMPORT_LABELS = {
+        "button.chestseparators.match_type", "button.chestseparators.match_type_name", "button.chestseparators.match_name"
+    };
+
+    private ActionIconButtonWidget importChoice(int row, String label) {
+        return new ActionIconButtonWidget(importX() + 8, importY() + 48 + row * 20,
+                importWidth() - 16, 18, label, null, UiColors.SURFACE_DARK, null);
+    }
+
+    private void chooseImportMode(ItemMatchRule.Mode mode) {
+        pendingImport.choose(mode);
+        if (pendingImport.current() == null) finishExtractedImport();
+        else editor.playClickSound(1.0f);
+    }
+
+    private void cancelExtractedImport() {
+        pendingImport = null;
+        editor.playClickSound(0.8f);
+    }
+
+    boolean handleImportClick(double mouseX, double mouseY, int button) {
+        if (pendingImport == null) return false;
+        if (button == 0) {
+            for (int i = 0; i < 4; i++) {
+                if (editor.isHovering(importX() + 8, importY() + 48 + i * 20,
+                        importWidth() - 16, 18, mouseX, mouseY)) {
+                    if (i == 3) cancelExtractedImport();
+                    else chooseImportMode(IMPORT_MODES[i]);
+                    break;
+                }
+            }
+        }
+        return true;
+    }
+
+    private void drawImportDialog(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+        context.fill(0, 0, layout.screenWidth, layout.screenHeight, 0xAA000000);
+        int x = importX(), y = importY(), width = importWidth();
+        UiTheme.panel(context, x, y, width, 132);
+        var font = Minecraft.getInstance().font;
+        context.centeredText(font, Component.translatable("gui.chestseparators.named_import_title",
+                pendingImport.namedPosition(), pendingImport.namedCount()), x + width / 2, y + 8, UiTheme.TEXT);
+        ItemMatchRule candidate = pendingImport.current();
+        String entry = ItemMatchRuleStorage.encodeEntry(candidate);
+        Item item = FilterEntryPresentation.item(entry);
+        context.item(item.getDefaultInstance(), x + 10, y + 23);
+        String name = candidate.customName();
+        String type = item.getName(item.getDefaultInstance()).getString();
+        int textWidth = width - 42;
+        if (font.width(name) > textWidth) name = font.plainSubstrByWidth(name, textWidth - 8) + "...";
+        if (font.width(type) > textWidth) type = font.plainSubstrByWidth(type, textWidth - 8) + "...";
+        context.text(font, name, x + 32, y + 23, UiTheme.TEXT, false);
+        context.text(font, type, x + 32, y + 34, UiTheme.TEXT, false);
+        if (editor.isHovering(x + 8, y + 21, width - 16, 22, mouseX, mouseY)) {
+            context.setTooltipForNextFrame(font, FilterEntryPresentation.label(entry), mouseX, mouseY);
+        }
+        for (int i = 0; i < IMPORT_MODES.length; i++) {
+            importChoice(i, Component.translatable(IMPORT_LABELS[i]).getString())
+                    .render(context, mouseX, mouseY, delta);
+        }
+        importChoice(3, Component.translatable("button.chestseparators.cancel").getString())
+                .render(context, mouseX, mouseY, delta);
+    }
+
     @Override
     protected void buildWidgets() {
         quantitySlider = null;
@@ -513,11 +616,11 @@ public class ScreenEditFilter extends AbstractEditorScreen {
                 Component.translatable("button.chestseparators.import_extracted").getString(),
                 ModTextures.ICON_SM_IMPORT,
                 () -> {
-                    ChestConfigManager.getInstance().saveWhitelistSnapshot();
                     boolean isSearching = editor.searchBox != null
                             && !editor.searchBox.getValue().isEmpty();
 
                     if (isSearching) {
+                        ChestConfigManager.getInstance().saveWhitelistSnapshot();
                         int addedCount = 0;
                         for (Item item : session.filteredItems) {
                             String id = BuiltInRegistries.ITEM.getKey(item).toString();
@@ -534,19 +637,7 @@ public class ScreenEditFilter extends AbstractEditorScreen {
                             editor.playClickSound(0.8f);
                         }
                     } else {
-                        List<String> extracted = editor.extractItemsFromSelection();
-                        extracted.removeIf(id -> {
-                            Item it = BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.tryParse(id));
-                            return it != null && !editor.isItemAllowedForFilter(it);
-                        });
-                        if (!extracted.isEmpty()) {
-                            session.currentAllowedItems.addAll(extracted);
-                            editor.playClickSound(1.2f);
-                        } else {
-                            editor.showStatus(
-                                    Component.translatable("message.chestseparators.no_new_items_found"), ChatFormatting.RED);
-                            editor.playClickSound(0.8f);
-                        }
+                        beginExtractedImport();
                     }
                     session.forceStopPreview = true;
                     session.isPreviewing = false;
@@ -737,23 +828,18 @@ public class ScreenEditFilter extends AbstractEditorScreen {
                             && session.ruleShift
                             && session.ruleHopper) {
 
-                        for (int slotIdx : session.selectedSlots) {
-                            if (slotIdx >= 0
-                                    && slotIdx
-                                            < editor.accessor.getHandler().slots.size()) {
-                                net.minecraft.world.item.ItemStack stack = editor.accessor
-                                        .getHandler()
-                                        .getSlot(slotIdx)
-                                        .getItem();
-                                if (!stack.isEmpty()) {
-                                    String id = net.minecraft.core.registries.BuiltInRegistries.ITEM
-                                            .getKey(stack.getItem())
-                                            .toString();
-                                    if (!session.currentAllowedItems.contains(id)) {
-                                        willExpel = true;
-                                        break;
-                                    }
-                                }
+                        var rules = session.currentAllowedItems.stream()
+                                .map(ItemMatchRuleStorage::decodeEntry).toList();
+                        for (var slot : editor.accessor.getHandler().slots) {
+                            if (!session.selectedSlots.contains(ChestSeparatorsEditor.slotKey(slot))) continue;
+                            // The server expels from block containers, not the player's inventory.
+                            if (slot.container instanceof net.minecraft.world.entity.player.Inventory) continue;
+                            var stack = slot.getItem();
+                            if (!stack.isEmpty()
+                                    && io.github.marcsanzdev.chestseparators.util.ItemStackFilterMatcher.bestMatchIndex(
+                                            rules, stack) < 0) {
+                                willExpel = true;
+                                break;
                             }
                         }
                     }
@@ -803,7 +889,7 @@ public class ScreenEditFilter extends AbstractEditorScreen {
         // When any popup is active — or an item is being carried on the cursor — pass (-1, -1) as mouse
         // coordinates so background methods do not react to hover or draw tooltips. While dragging, a
         // tooltip or a button preview firing under the held row is just noise on top of it.
-        boolean isAnyPopupOpen = session.isUnsavedPopupOpen || session.isExpelPopupOpen;
+        boolean isAnyPopupOpen = session.isUnsavedPopupOpen || session.isExpelPopupOpen || pendingImport != null;
         boolean suppressHover = isAnyPopupOpen || session.reorderDragItem != null;
         int bgMouseX = suppressHover ? -1 : mouseX;
         int bgMouseY = suppressHover ? -1 : mouseY;
@@ -842,6 +928,10 @@ public class ScreenEditFilter extends AbstractEditorScreen {
         panelRenderer.drawTagDropdown(context, bgMouseX, bgMouseY);
 
         // Popup rendering.
+        if (pendingImport != null) {
+            drawImportDialog(context, mouseX, mouseY, delta);
+            return;
+        }
         if (isAnyPopupOpen) {
             context.fill(0, 0, layout.screenWidth, layout.screenHeight, 0xAA000000);
 
@@ -927,7 +1017,8 @@ public class ScreenEditFilter extends AbstractEditorScreen {
                 : Component.translatable("button.chestseparators.import_extracted").getString();
         importBtn.label = newText;
 
-        widgets.get(1).isActive = (session.currentAllowedItems.size() == session.allGameItems.size());
+        widgets.get(1).isActive = session.currentAllowedItems.stream().noneMatch(ItemMatchRuleStorage::isNamedEntry)
+                && session.currentAllowedItems.size() == session.allGameItems.size();
         widgets.get(2).isActive = session.currentAllowedItems.isEmpty();
 
         widgets.get(3).isActive = session.ruleManual;
@@ -1047,6 +1138,7 @@ public class ScreenEditFilter extends AbstractEditorScreen {
     }
 
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (pendingImport != null) return true;
         if (scrollRetentionSlider(mouseX, mouseY, verticalAmount)) return true;
         float scrollSpeed = 18f;
 
@@ -1077,6 +1169,10 @@ public class ScreenEditFilter extends AbstractEditorScreen {
     }
 
     public boolean keyPressed(net.minecraft.client.input.KeyEvent input) {
+        if (pendingImport != null) {
+            if (input.key() == InputConstants.KEY_ESCAPE) cancelExtractedImport();
+            return true;
+        }
         boolean isSearchFocused = (editor.searchBox != null && editor.searchBox.isFocused());
         boolean isWhitelistSearchFocused = (editor.whitelistSearchBox != null && editor.whitelistSearchBox.isFocused());
 
@@ -1125,6 +1221,7 @@ public class ScreenEditFilter extends AbstractEditorScreen {
     }
 
     public boolean charTyped(net.minecraft.client.input.CharacterEvent input) {
+        if (pendingImport != null) return true;
         if (editor.searchBox != null && editor.searchBox.isFocused()) return editor.searchBox.charTyped(input);
         if (editor.whitelistSearchBox != null && editor.whitelistSearchBox.isFocused())
             return editor.whitelistSearchBox.charTyped(input);

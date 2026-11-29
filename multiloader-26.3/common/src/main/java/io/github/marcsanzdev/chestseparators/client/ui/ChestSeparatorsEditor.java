@@ -12,6 +12,10 @@ import io.github.marcsanzdev.chestseparators.client.ui.widgets.ToolButtonWidget;
 import io.github.marcsanzdev.chestseparators.config.GlobalChestConfig;
 import io.github.marcsanzdev.chestseparators.data.ChestConfigManager;
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
+import io.github.marcsanzdev.chestseparators.data.ItemMatchRule;
+import io.github.marcsanzdev.chestseparators.data.ItemMatchRuleStorage;
+import io.github.marcsanzdev.chestseparators.util.ItemStackFilterMatcher;
+import io.github.marcsanzdev.chestseparators.util.FilteredTransfer;
 import io.github.marcsanzdev.chestseparators.mixin.client.HandledScreenAccessor;
 import io.github.marcsanzdev.chestseparators.util.ChestPosStorage;
 import java.util.*;
@@ -760,7 +764,7 @@ public class ChestSeparatorsEditor {
                         session.selectedSlots.add(entry.getKey());
 
                         if (!loadedRules) {
-                            session.currentAllowedItems.addAll(entry.getValue().allowedItems());
+                            session.currentAllowedItems.addAll(entry.getValue().serializedRules());
                             session.ruleManual = entry.getValue().allowManual();
                             session.ruleShift = entry.getValue().allowShift();
                             session.ruleHopper = entry.getValue().allowHopper();
@@ -788,7 +792,7 @@ public class ChestSeparatorsEditor {
 
         for (int slotIndex : session.selectedSlots) {
             io.github.marcsanzdev.chestseparators.data.SlotWhitelist wl =
-                    new io.github.marcsanzdev.chestseparators.data.SlotWhitelist(
+                    SlotWhitelist.fromSerializedRules(
                             session.selectedGroupId,
                             new ArrayList<>(session.currentAllowedItems),
                             session.ruleManual,
@@ -1153,26 +1157,28 @@ public class ChestSeparatorsEditor {
         if (this.inputHandler != null) this.inputHandler.handleClick(mouseX, mouseY, button);
     }
 
-    public List<String> extractItemsFromSelection() {
-        Set<String> extracted = new LinkedHashSet<>();
-        if (accessor.getHandler() != null && accessor.getHandler().slots != null) {
-            // selectedSlots holds slot KEYS, not raw handler indices: player-inventory keys carry the
-            // PLAYER_KEY_OFFSET, so indexing the handler directly missed every inventory slot (the offset
-            // key is out of range) and the import button did nothing for inventory filters. Resolve each
-            // key back to its Slot, which works for both the chest (offset 0) and the inventory.
-            for (int key : session.selectedSlots) {
-                Slot slot = slotForKey(key);
-                if (slot == null) continue;
-                ItemStack stack = slot.getItem();
-                if (!stack.isEmpty()) {
-                    String id = net.minecraft.core.registries.BuiltInRegistries.ITEM
-                            .getKey(stack.getItem())
-                            .toString();
-                    if (!session.currentAllowedItems.contains(id)) extracted.add(id);
-                }
-            }
+    public List<ItemMatchRule> extractRulesFromSelection() {
+        Set<ItemMatchRule> extracted = new LinkedHashSet<>();
+        if (accessor.getHandler() == null || accessor.getHandler().slots == null) return new ArrayList<>();
+        // Keys are namespaced: resolve to the actual slot instead of treating them as menu indices.
+        // Sort keys to make the order of multi-item import dialogs deterministic.
+        for (int key : session.selectedSlots.stream().sorted().toList()) {
+            Slot slot = slotForKey(key);
+            if (slot == null || !slot.hasItem()) continue;
+            ItemStack stack = slot.getItem();
+            if (!isItemAllowedForFilter(stack.getItem())) continue;
+            String id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            String name = ItemStackFilterMatcher.customName(stack);
+            extracted.add(name == null ? ItemMatchRule.itemType(id) : ItemMatchRule.itemTypeAndName(id, name));
         }
         return new ArrayList<>(extracted);
+    }
+
+    public List<String> extractItemsFromSelection() {
+        // Hover preview shows the actual candidate identities, before a matching mode is selected.
+        return extractRulesFromSelection().stream().map(ItemMatchRuleStorage::encodeEntry)
+                .filter(entry -> ItemMatchRuleStorage.isNamedEntry(entry) || !session.currentAllowedItems.contains(entry))
+                .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
     }
 
     public void buildCustomChestTab() {
@@ -1335,25 +1341,11 @@ public class ChestSeparatorsEditor {
     public void updateWhitelistSearchCache() {
         session.visibleLeftListItems.clear();
         String wlSearch = this.whitelistSearchBox != null
-                ? this.whitelistSearchBox.getValue().toLowerCase()
+                ? this.whitelistSearchBox.getValue()
                 : "";
 
-        for (String id : session.currentAllowedItems) {
-            Item item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.tryParse(id));
-            if (item != null) {
-                boolean matches = false;
-                if (wlSearch.isEmpty()) {
-                    matches = true;
-                } else if (wlSearch.startsWith("#")) {
-                    String searchTag = wlSearch.substring(1);
-                    matches = item.builtInRegistryHolder().tags().anyMatch(t -> t.location().getPath()
-                            .contains(searchTag));
-                } else {
-                    matches = item.getName(item.getDefaultInstance()).getString().toLowerCase().contains(wlSearch);
-                }
-
-                if (matches) session.visibleLeftListItems.add(id);
-            }
+        for (String entry : session.currentAllowedItems) {
+            if (FilterEntryPresentation.matchesSearch(entry, wlSearch)) session.visibleLeftListItems.add(entry);
         }
     }
 
@@ -1409,49 +1401,28 @@ public class ChestSeparatorsEditor {
                 mainSlots.put(slot.getContainerSlot(), slot);
             }
         }
-        // Fill partial matching stacks first; empty homes in a second pass.
-        for (int pass = 0; pass < 2; pass++) {
-            for (Map.Entry<Integer, net.minecraft.world.inventory.Slot> homeEntry : mainSlots.entrySet()) {
-                net.minecraft.world.inventory.Slot home = homeEntry.getValue();
-                var filter = filters.get(homeEntry.getKey());
-                if (filter == null || filter.allowedItems().isEmpty()) continue;
-                net.minecraft.world.item.ItemStack stack = home.getItem();
-                if (pass == 0 && (stack.isEmpty() || !filter.allowedItems().contains(
-                        net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString()))) {
-                    continue;
-                }
-                if (pass == 1 && !stack.isEmpty()) continue;
-
-                // When the home is empty, try the filter's allowed items in the configured order.
-                List<String> preferred = stack.isEmpty() ? filter.allowedItems() :
-                        List.of(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
-                for (String itemId : preferred) {
-                    for (Map.Entry<Integer, net.minecraft.world.inventory.Slot> sourceEntry : mainSlots.entrySet()) {
-                        if (filters.containsKey(sourceEntry.getKey()) || sourceEntry.getKey().equals(homeEntry.getKey())) continue;
-                        net.minecraft.world.inventory.Slot source = sourceEntry.getValue();
-                        net.minecraft.world.item.ItemStack extra = source.getItem();
-                        if (extra.isEmpty() || !net.minecraft.core.registries.BuiltInRegistries.ITEM
-                                .getKey(extra.getItem()).toString().equals(itemId)) continue;
-                        net.minecraft.world.item.ItemStack current = home.getItem();
-                        if (!current.isEmpty()
-                                && !net.minecraft.world.item.ItemStack.isSameItemSameComponents(current, extra)) continue;
-                        int maximum = Math.min(extra.getMaxStackSize(), home.getMaxStackSize(extra));
-                        if (current.getCount() >= maximum) break;
-                        // Pickup source, merge into home, then return any leftover to the source.
-                        gameMode.handleContainerInput(menuId, source.index, 0,
-                                net.minecraft.world.inventory.ContainerInput.PICKUP, player);
-                        gameMode.handleContainerInput(menuId, home.index, 0,
-                                net.minecraft.world.inventory.ContainerInput.PICKUP, player);
-                        if (!accessor.getHandler().getCarried().isEmpty()) {
-                            gameMode.handleContainerInput(menuId, source.index, 0,
-                                    net.minecraft.world.inventory.ContainerInput.PICKUP, player);
-                        }
-                        if (accessor.getHandler().getCarried().isEmpty() && home.hasItem()
-                                && home.getItem().getCount() >= maximum) break;
-                    }
-                    if (home.hasItem()) break;
-                }
+        var inventory = player.getInventory();
+        List<ItemStack> projected = new ArrayList<>();
+        for (int raw = 0; raw < inventory.getContainerSize(); raw++) {
+            projected.add(inventory.getItem(raw).copy());
+        }
+        List<int[]> moves = new ArrayList<>();
+        io.github.marcsanzdev.chestseparators.util.InventorySlotRefill.refillStacks(
+                projected, filters, inventory::getMaxStackSize,
+                (source, target) -> moves.add(new int[] {source, target}));
+        for (int[] move : moves) {
+            Slot source = mainSlots.get(move[0]);
+            Slot home = mainSlots.get(move[1]);
+            if (source == null || home == null || !source.hasItem()) continue;
+            gameMode.handleContainerInput(menuId, source.index, 0,
+                    net.minecraft.world.inventory.ContainerInput.PICKUP, player);
+            gameMode.handleContainerInput(menuId, home.index, 0,
+                    net.minecraft.world.inventory.ContainerInput.PICKUP, player);
+            if (!accessor.getHandler().getCarried().isEmpty()) {
+                gameMode.handleContainerInput(menuId, source.index, 0,
+                        net.minecraft.world.inventory.ContainerInput.PICKUP, player);
             }
+            if (!accessor.getHandler().getCarried().isEmpty()) return;
         }
     }
 
@@ -1471,6 +1442,7 @@ public class ChestSeparatorsEditor {
         // Refill dedicated main-inventory stacks BEFORE determining per-slot deposit allowances.
         // The subsequent Keep limit still protects the selected number of items overall.
         consolidatePlayerBeforeDeposit(playerFilters, interactionManager, player, syncId);
+        if (!accessor.getHandler().getCarried().isEmpty()) return;
 
         int totalMovedCount = 0;
 
@@ -1481,24 +1453,25 @@ public class ChestSeparatorsEditor {
                 if (movable <= 0) continue;
                 int reserved = playerSlot.getItem().getCount() - movable;
                 net.minecraft.world.item.ItemStack stackToMove = playerSlot.getItem().copyWithCount(movable);
-                String itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM
-                        .getKey(stackToMove.getItem())
-                        .toString();
                 int remainingOnCursor = stackToMove.getCount();
 
                 // Build the target slot list using the 4-pass priority system.
                 List<net.minecraft.world.inventory.Slot> prioritizedSlots = new ArrayList<>();
 
                 // Pass 1: Filtered slots with a matching existing stack (stacking).
-                collectTargetSlots(prioritizedSlots, whitelists, itemId, stackToMove, true, false);
+                collectTargetSlots(prioritizedSlots, whitelists, stackToMove, true, false);
                 // Pass 2: Empty filtered slots (filling).
-                collectTargetSlots(prioritizedSlots, whitelists, itemId, stackToMove, false, false);
+                collectTargetSlots(prioritizedSlots, whitelists, stackToMove, false, false);
+                // Stable sort: specific named homes outrank generic matches, while preserving
+                // merge-before-empty and existing group order within each specificity.
+                if (whitelists != null) prioritizedSlots.sort(Comparator.<Slot>comparingInt(slot ->
+                        ItemStackFilterMatcher.specificity(whitelists.get(slot.getContainerSlot()), stackToMove)).reversed());
 
                 if (shift) {
                     // Pass 3: Unfiltered slots with a matching existing stack (stacking).
-                    collectTargetSlots(prioritizedSlots, whitelists, itemId, stackToMove, true, true);
+                    collectTargetSlots(prioritizedSlots, whitelists, stackToMove, true, true);
                     // Pass 4: Empty unfiltered slots (filling).
-                    collectTargetSlots(prioritizedSlots, whitelists, itemId, stackToMove, false, true);
+                    collectTargetSlots(prioritizedSlots, whitelists, stackToMove, false, true);
                 }
 
                 if (!prioritizedSlots.isEmpty()) {
@@ -1506,7 +1479,7 @@ public class ChestSeparatorsEditor {
                     for (net.minecraft.world.inventory.Slot targetSlot : prioritizedSlots) {
                         if (remainingOnCursor <= 0) break;
 
-                        int spaceLeft = stackToMove.getMaxStackSize()
+                        int spaceLeft = Math.min(stackToMove.getMaxStackSize(), targetSlot.getMaxStackSize(stackToMove))
                                 - (targetSlot.hasItem() ? targetSlot.getItem().getCount() : 0);
                         if (spaceLeft > 0) {
                             if (!pickedUp) {
@@ -1606,9 +1579,7 @@ public class ChestSeparatorsEditor {
         for (List<net.minecraft.world.inventory.Slot> gslots : groups.values()) {
             if (gslots.size() < 2) continue;
             gslots.sort(java.util.Comparator.comparingInt(net.minecraft.world.inventory.Slot::getContainerSlot));
-            List<String> order = whitelists
-                    .get(gslots.get(0).getContainerSlot())
-                    .allowedItems();
+            SlotWhitelist groupFilter = whitelists.get(gslots.get(0).getContainerSlot());
 
             List<net.minecraft.world.item.ItemStack> stacks = new ArrayList<>();
             for (net.minecraft.world.inventory.Slot s : gslots) {
@@ -1616,10 +1587,7 @@ public class ChestSeparatorsEditor {
             }
             if (stacks.isEmpty()) continue;
             stacks.sort(java.util.Comparator.<net.minecraft.world.item.ItemStack>comparingInt(st -> {
-                        int r = order.indexOf(net.minecraft.core.registries.BuiltInRegistries.ITEM
-                                .getKey(st.getItem())
-                                .toString());
-                        return r < 0 ? Integer.MAX_VALUE : r;
+                        return ItemStackFilterMatcher.packingRank(groupFilter, st);
                     })
                     .thenComparing(java.util.Comparator.comparingInt(
                                     net.minecraft.world.item.ItemStack::getCount)
@@ -1635,18 +1603,17 @@ public class ChestSeparatorsEditor {
     private void collectTargetSlots(
             List<net.minecraft.world.inventory.Slot> list,
             Map<Integer, io.github.marcsanzdev.chestseparators.data.SlotWhitelist> whitelists,
-            String itemId,
             net.minecraft.world.item.ItemStack stack,
             boolean checkExisting,
             boolean unfilteredOnly) {
         List<net.minecraft.world.inventory.Slot> collected = new ArrayList<>();
         for (net.minecraft.world.inventory.Slot chestSlot : accessor.getHandler().slots) {
             if (chestSlot.container instanceof net.minecraft.world.entity.player.Inventory) continue;
-            if (list.contains(chestSlot)) continue;
+            if (list.contains(chestSlot) || !chestSlot.mayPlace(stack)) continue;
 
             boolean hasFilter = whitelists != null && whitelists.containsKey(chestSlot.getContainerSlot());
             boolean matchesFilter = hasFilter
-                    && whitelists.get(chestSlot.getContainerSlot()).allowedItems().contains(itemId);
+                    && ItemStackFilterMatcher.matches(whitelists.get(chestSlot.getContainerSlot()), stack);
 
             if (unfilteredOnly) {
                 if (hasFilter) continue;
@@ -1659,7 +1626,7 @@ public class ChestSeparatorsEditor {
                 if (!net.minecraft.world.item.ItemStack.isSameItem(stack, chestSlot.getItem())
                         || !net.minecraft.world.item.ItemStack.isSameItemSameComponents(stack, chestSlot.getItem()))
                     continue;
-                if (chestSlot.getItem().getCount() >= chestSlot.getItem().getMaxStackSize()) continue;
+                if (chestSlot.getItem().getCount() >= Math.min(stack.getMaxStackSize(), chestSlot.getMaxStackSize(stack))) continue;
             } else {
                 if (chestSlot.hasItem()) continue;
             }
@@ -1671,7 +1638,7 @@ public class ChestSeparatorsEditor {
         if (!checkExisting && !unfilteredOnly) {
             collected.sort(java.util.Comparator.comparingInt(
                     s -> io.github.marcsanzdev.chestseparators.util.FilterPriority.slotPreference(
-                            whitelists, s.getContainerSlot(), itemId)));
+                            whitelists, s.getContainerSlot(), stack)));
         }
         list.addAll(collected);
     }
@@ -1690,30 +1657,32 @@ public class ChestSeparatorsEditor {
         java.util.Map<Integer, io.github.marcsanzdev.chestseparators.data.SlotWhitelist> invFilters =
                 ChestConfigManager.getInstance().getPlayerInventoryFilters();
 
-        // Player MAIN inventory slots, in handler order, so we can simulate where each pulled item lands.
-        java.util.List<net.minecraft.world.inventory.Slot> playerSlots = new java.util.ArrayList<>();
-        for (net.minecraft.world.inventory.Slot s : accessor.getHandler().slots) {
-            if (s.container instanceof net.minecraft.world.entity.player.Inventory) playerSlots.add(s);
+        var inventory = Minecraft.getInstance().player.getInventory();
+        List<ItemStack> state = new ArrayList<>();
+        for (int raw = 0; raw < net.minecraft.world.entity.player.Inventory.INVENTORY_SIZE; raw++) {
+            state.add(inventory.getItem(raw).copy());
         }
-        // Match the server's fill order: Inventory#getFreeSlot scans items[0..35] (hotbar first), so sort by
-        // container slot or the shift-overflow ghost lands in the main inventory instead of the hotbar.
-        playerSlots.sort(java.util.Comparator.comparingInt(net.minecraft.world.inventory.Slot::getContainerSlot));
-
-        for (net.minecraft.world.inventory.Slot chestSlot : accessor.getHandler().slots) {
-            if (chestSlot.container instanceof net.minecraft.world.entity.player.Inventory || !chestSlot.hasItem())
-                continue;
-            net.minecraft.world.item.ItemStack stack = chestSlot.getItem();
-            String itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM
-                    .getKey(stack.getItem())
-                    .toString();
-
-            // Mirrors performFillFromOpenContainer: pull items the inventory filters list; with Shift, pull
-            // everything into free space.
-            if (!shift && !inventoryListsItemClient(invFilters, itemId)) continue;
-
-            int placed = placeIntoPlayerPreview(playerSlots, invFilters, stack, itemId, stack.getCount(), shift);
-            if (placed <= 0) continue; // inventory full — nothing actually moves from this slot
-            previewSourceRemaining.put(chestSlot.index, stack.getCount() - placed);
+        List<Slot> playerSlots = new ArrayList<>();
+        List<Slot> chestSlots = new ArrayList<>();
+        for (Slot slot : accessor.getHandler().slots) {
+            if (slot.container instanceof net.minecraft.world.entity.player.Inventory) {
+                if (slot.getContainerSlot() >= 0 && slot.getContainerSlot() < state.size()) playerSlots.add(slot);
+            } else {
+                chestSlots.add(slot);
+            }
+        }
+        chestSlots.sort(Comparator.comparingInt(Slot::getContainerSlot));
+        for (Slot chestSlot : chestSlots) {
+            if (!chestSlot.hasItem()) continue;
+            ItemStack stack = chestSlot.getItem();
+            int placed = FilteredTransfer.insert(state, invFilters, stack, inventory::getMaxStackSize,
+                    inventory::canPlaceItem, shift, !shift);
+            if (placed > 0) previewSourceRemaining.put(chestSlot.index, stack.getCount() - placed);
+        }
+        for (Slot slot : playerSlots) {
+            ItemStack projected = state.get(slot.getContainerSlot());
+            int delta = projected.getCount() - slot.getItem().getCount();
+            if (delta > 0) previewTargetIncoming.put(slot.index, projected.copyWithCount(delta));
         }
 
         // Mirror the server's post-pull inventory group re-sort (honouring the hotbar lock) so the preview
@@ -1729,168 +1698,6 @@ public class ChestSeparatorsEditor {
             }
         }
         applyPreviewReorder(mainSlots, invFilters, ChestSeparatorsEditor::realIndex);
-    }
-
-    /**
-     * Simulates PlayerInventory#insertStack (with the mod's inventory-filter routing) for the pull
-     * preview: tops up matching partial stacks first, then places into empty slots honouring the filters —
-     * an item prefers an empty slot whose active filter lists it, and never lands in a slot reserved for a
-     * different item — exactly as {@code PlayerInventoryFilterMixin#getEmptySlot} does at pull time.
-     * Accumulates the projected incoming amount per player slot in {@link #previewTargetIncoming}.
-     * Returns how many of {@code amount} actually fit.
-     */
-    private int placeIntoPlayerPreview(
-            java.util.List<net.minecraft.world.inventory.Slot> playerSlots,
-            java.util.Map<Integer, io.github.marcsanzdev.chestseparators.data.SlotWhitelist> invFilters,
-            net.minecraft.world.item.ItemStack stack,
-            String itemId,
-            int amount,
-            boolean shift) {
-        int maxC = stack.getMaxStackSize();
-        int left = amount;
-
-        // Pass 1: top up existing matching stacks (real contents or already-projected incoming).
-        for (net.minecraft.world.inventory.Slot ps : playerSlots) {
-            if (left <= 0) break;
-            if (!shift) {
-                io.github.marcsanzdev.chestseparators.data.SlotWhitelist wl =
-                        invFilters != null ? invFilters.get(ps.getContainerSlot()) : null;
-                if (wl == null || !wl.allowedItems().contains(itemId)) continue;
-            }
-            net.minecraft.world.item.ItemStack real = ps.getItem();
-            net.minecraft.world.item.ItemStack proj = previewTargetIncoming.get(ps.index);
-            int current;
-            if (!real.isEmpty()) {
-                if (!net.minecraft.world.item.ItemStack.isSameItemSameComponents(stack, real)) continue;
-                current = real.getCount() + (proj != null ? proj.getCount() : 0);
-            } else if (proj != null) {
-                if (!net.minecraft.world.item.ItemStack.isSameItemSameComponents(stack, proj)) continue;
-                current = proj.getCount();
-            } else {
-                continue; // empty slot handled below
-            }
-            int canAdd = maxC - current;
-            if (canAdd <= 0) continue;
-            int add = Math.min(left, canAdd);
-            if (!shift) add = Math.min(add,
-                    previewInboundRoom(playerSlots, invFilters, ps.getContainerSlot(), itemId));
-            if (add <= 0) continue;
-            if (proj == null) previewTargetIncoming.put(ps.index, stack.copyWithCount(add));
-            else proj.setCount(proj.getCount() + add);
-            left -= add;
-        }
-
-        if (!shift) {
-            // Pass 2 (no Shift): drop the remainder ONLY into empty filtered slots, in filter priority order —
-            // never overflow into unfiltered slots. Mirrors insertRespectingFilter phase 2 exactly.
-            java.util.List<net.minecraft.world.inventory.Slot> emptyFiltered = new java.util.ArrayList<>();
-            for (net.minecraft.world.inventory.Slot ps : playerSlots) {
-                if (!ps.getItem().isEmpty() || previewTargetIncoming.containsKey(ps.index)) continue;
-                io.github.marcsanzdev.chestseparators.data.SlotWhitelist wl =
-                        invFilters != null ? invFilters.get(ps.getContainerSlot()) : null;
-                if (wl == null || !wl.allowedItems().contains(itemId)) continue;
-                emptyFiltered.add(ps);
-            }
-            emptyFiltered.sort(java.util.Comparator.comparingInt(
-                            (net.minecraft.world.inventory.Slot ps) ->
-                                    io.github.marcsanzdev.chestseparators.util.FilterPriority.slotPreference(
-                                            invFilters, ps.getContainerSlot(), itemId))
-                    .thenComparingInt(net.minecraft.world.inventory.Slot::getContainerSlot));
-            for (net.minecraft.world.inventory.Slot ps : emptyFiltered) {
-                if (left <= 0) break;
-                int add = Math.min(left, maxC);
-                add = Math.min(add, previewInboundRoom(playerSlots, invFilters, ps.getContainerSlot(), itemId));
-                if (add <= 0) continue;
-                previewTargetIncoming.put(ps.index, stack.copyWithCount(add));
-                left -= add;
-            }
-        } else {
-            // Pass 2 (Shift): empty slots one at a time via the filter-aware getEmptySlot equivalent, which
-            // falls back to any unreserved empty slot (mirrors the vanilla spill of Inventory#add).
-            while (left > 0) {
-                net.minecraft.world.inventory.Slot target = findPreviewEmptySlot(playerSlots, invFilters, itemId);
-                if (target == null) break;
-                int add = Math.min(left, maxC);
-                previewTargetIncoming.put(target.index, stack.copyWithCount(add));
-                left -= add;
-            }
-        }
-        return amount - left;
-    }
-
-    /** Client-side mirror of ModNetworking.availableInboundRoom (includes projected incoming items). */
-    private int previewInboundRoom(
-            java.util.List<net.minecraft.world.inventory.Slot> playerSlots,
-            java.util.Map<Integer, io.github.marcsanzdev.chestseparators.data.SlotWhitelist> filters,
-            int destIndex, String itemId) {
-        if (filters == null) return Integer.MAX_VALUE;
-        var filter = filters.get(destIndex);
-        if (filter == null || filter.targetCount() <= 0 || filter.groupId() == null) return Integer.MAX_VALUE;
-
-        int held = 0;
-        for (net.minecraft.world.inventory.Slot s : playerSlots) {
-            var otherFilter = filters.get(s.getContainerSlot());
-            if (otherFilter == null || !filter.groupId().equals(otherFilter.groupId())
-                    || !otherFilter.allowedItems().contains(itemId)) continue;
-            var existing = s.getItem();
-            if (!existing.isEmpty() && net.minecraft.core.registries.BuiltInRegistries.ITEM
-                    .getKey(existing.getItem()).toString().equals(itemId)) held += existing.getCount();
-            var pending = previewTargetIncoming.get(s.index);
-            if (pending != null && !pending.isEmpty() && net.minecraft.core.registries.BuiltInRegistries.ITEM
-                    .getKey(pending.getItem()).toString().equals(itemId)) held += pending.getCount();
-        }
-        return io.github.marcsanzdev.chestseparators.util.InventoryTransferPolicy
-                .inboundRoom(filter.targetCount(), held);
-    }
-
-    /** Mirror of PlayerInventoryFilterMixin#getEmptySlot: preferred filtered empty slot, else first unreserved. */
-    private net.minecraft.world.inventory.Slot findPreviewEmptySlot(
-            java.util.List<net.minecraft.world.inventory.Slot> playerSlots,
-            java.util.Map<Integer, io.github.marcsanzdev.chestseparators.data.SlotWhitelist> invFilters,
-            String itemId) {
-        // Preferred: the empty slot whose active filter lists this item and whose place in the filter's
-        // order best fits it (item first in the list -> group's first slot, and so on; ties keep the
-        // lowest index). Mirrors the same slotPreference choice getEmptySlot makes at pull time.
-        net.minecraft.world.inventory.Slot best = null;
-        int bestPreference = Integer.MAX_VALUE;
-        for (net.minecraft.world.inventory.Slot ps : playerSlots) {
-            if (!ps.getItem().isEmpty() || previewTargetIncoming.containsKey(ps.index)) continue;
-            io.github.marcsanzdev.chestseparators.data.SlotWhitelist wl =
-                    invFilters != null ? invFilters.get(ps.getContainerSlot()) : null;
-            if (wl == null || !isSlotFilterActive(wl) || !wl.allowedItems().contains(itemId)) continue;
-            int preference = io.github.marcsanzdev.chestseparators.util.FilterPriority.slotPreference(
-                    invFilters, ps.getContainerSlot(), itemId);
-            if (preference < bestPreference) {
-                bestPreference = preference;
-                best = ps;
-            }
-        }
-        if (best != null) return best;
-        // Otherwise the first empty slot not reserved for a DIFFERENT item.
-        for (net.minecraft.world.inventory.Slot ps : playerSlots) {
-            if (!ps.getItem().isEmpty() || previewTargetIncoming.containsKey(ps.index)) continue;
-            io.github.marcsanzdev.chestseparators.data.SlotWhitelist wl =
-                    invFilters != null ? invFilters.get(ps.getContainerSlot()) : null;
-            boolean reservedForOther =
-                    wl != null && isSlotFilterActive(wl) && !wl.allowedItems().contains(itemId);
-            if (!reservedForOther) return ps;
-        }
-        return null;
-    }
-
-    private static boolean isSlotFilterActive(io.github.marcsanzdev.chestseparators.data.SlotWhitelist wl) {
-        return wl.allowHopper() || wl.allowManual() || wl.allowShift();
-    }
-
-    /** Client mirror of the server's inventoryListsItem: does any inventory filter list this item? */
-    private boolean inventoryListsItemClient(
-            java.util.Map<Integer, io.github.marcsanzdev.chestseparators.data.SlotWhitelist> invFilters,
-            String itemId) {
-        if (invFilters == null) return false;
-        for (io.github.marcsanzdev.chestseparators.data.SlotWhitelist wl : invFilters.values()) {
-            if (wl.allowedItems().contains(itemId)) return true;
-        }
-        return false;
     }
 
     /**
@@ -1947,13 +1754,14 @@ public class ChestSeparatorsEditor {
             int movable = io.github.marcsanzdev.chestseparators.util.InventoryProtection
                     .movableCount(predicted, invFilters, raw);
             if (movable <= 0) continue;
-            String itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             int left = movable;
-            left = simulateDepositPass(chestSlots, chestState, whitelists, stack, itemId, left, true, false);
-            left = simulateDepositPass(chestSlots, chestState, whitelists, stack, itemId, left, false, false);
+            for (int specificity = 2; specificity >= 0 && left > 0; specificity--) {
+                left = simulateDepositPass(chestSlots, chestState, whitelists, stack, left, true, false, specificity);
+                left = simulateDepositPass(chestSlots, chestState, whitelists, stack, left, false, false, specificity);
+            }
             if (shift) {
-                left = simulateDepositPass(chestSlots, chestState, whitelists, stack, itemId, left, true, true);
-                left = simulateDepositPass(chestSlots, chestState, whitelists, stack, itemId, left, false, true);
+                left = simulateDepositPass(chestSlots, chestState, whitelists, stack, left, true, true, -1);
+                left = simulateDepositPass(chestSlots, chestState, whitelists, stack, left, false, true, -1);
             }
             int moved = movable - left;
             if (moved > 0) {
@@ -1989,16 +1797,17 @@ public class ChestSeparatorsEditor {
             java.util.Map<Integer, net.minecraft.world.item.ItemStack> state,
             Map<Integer, io.github.marcsanzdev.chestseparators.data.SlotWhitelist> whitelists,
             net.minecraft.world.item.ItemStack source,
-            String itemId, int remaining, boolean checkExisting, boolean unfilteredOnly) {
+            int remaining, boolean checkExisting, boolean unfilteredOnly, int specificity) {
         if (remaining <= 0) return remaining;
         java.util.List<net.minecraft.world.inventory.Slot> candidates = new java.util.ArrayList<>();
         for (net.minecraft.world.inventory.Slot slot : chestSlots) {
             var filter = whitelists == null ? null : whitelists.get(slot.getContainerSlot());
-            if (unfilteredOnly ? filter != null : filter == null || !filter.allowedItems().contains(itemId)) continue;
+            if (unfilteredOnly ? filter != null : ItemStackFilterMatcher.specificity(filter, source) != specificity) continue;
+            if (!slot.mayPlace(source)) continue;
             net.minecraft.world.item.ItemStack existing = state.get(slot.index);
             if (checkExisting) {
                 if (existing.isEmpty() || !net.minecraft.world.item.ItemStack.isSameItemSameComponents(existing, source)
-                        || existing.getCount() >= source.getMaxStackSize()) continue;
+                        || existing.getCount() >= Math.min(source.getMaxStackSize(), slot.getMaxStackSize(source))) continue;
             } else if (!existing.isEmpty()) {
                 continue;
             }
@@ -2007,12 +1816,12 @@ public class ChestSeparatorsEditor {
         if (!checkExisting && !unfilteredOnly) {
             candidates.sort(java.util.Comparator.comparingInt(slot ->
                     io.github.marcsanzdev.chestseparators.util.FilterPriority.slotPreference(
-                            whitelists, slot.getContainerSlot(), itemId)));
+                            whitelists, slot.getContainerSlot(), source)));
         }
         for (net.minecraft.world.inventory.Slot slot : candidates) {
             if (remaining <= 0) break;
             net.minecraft.world.item.ItemStack existing = state.get(slot.index);
-            int room = source.getMaxStackSize() - existing.getCount();
+            int room = Math.min(source.getMaxStackSize(), slot.getMaxStackSize(source)) - existing.getCount();
             if (room <= 0) continue;
             int moved = Math.min(room, remaining);
             if (existing.isEmpty()) state.put(slot.index, source.copyWithCount(moved));
@@ -2038,16 +1847,14 @@ public class ChestSeparatorsEditor {
         for (var group : groups.values()) {
             if (group.size() < 2) continue;
             group.sort(java.util.Comparator.comparingInt(net.minecraft.world.inventory.Slot::getContainerSlot));
-            java.util.List<String> priority = whitelists.get(group.get(0).getContainerSlot()).allowedItems();
+            SlotWhitelist groupFilter = whitelists.get(group.get(0).getContainerSlot());
             java.util.List<net.minecraft.world.item.ItemStack> stored = new java.util.ArrayList<>();
             for (var slot : group) {
                 var item = state.get(slot.index);
                 if (!item.isEmpty()) stored.add(item.copy());
             }
             stored.sort(java.util.Comparator.<net.minecraft.world.item.ItemStack>comparingInt(item -> {
-                int order = priority.indexOf(net.minecraft.core.registries.BuiltInRegistries.ITEM
-                        .getKey(item.getItem()).toString());
-                return order < 0 ? Integer.MAX_VALUE : order;
+                return ItemStackFilterMatcher.packingRank(groupFilter, item);
             }).thenComparing(java.util.Comparator.comparingInt(
                     net.minecraft.world.item.ItemStack::getCount).reversed()));
             for (int i = 0; i < group.size(); i++) {
@@ -2100,8 +1907,7 @@ public class ChestSeparatorsEditor {
         for (java.util.List<net.minecraft.world.inventory.Slot> gslots : groups.values()) {
             if (gslots.size() < 2) continue;
             gslots.sort(java.util.Comparator.comparingInt(indexOf));
-            java.util.List<String> order =
-                    whitelists.get(indexOf.applyAsInt(gslots.get(0))).allowedItems();
+            SlotWhitelist groupFilter = whitelists.get(indexOf.applyAsInt(gslots.get(0)));
 
             // Final content of each group slot: the projected override if present, else its real stack.
             java.util.List<net.minecraft.world.item.ItemStack> finals = new java.util.ArrayList<>();
@@ -2111,10 +1917,7 @@ public class ChestSeparatorsEditor {
                 if (!fin.isEmpty()) finals.add(fin);
             }
             finals.sort(java.util.Comparator.<net.minecraft.world.item.ItemStack>comparingInt(st -> {
-                        int r = order.indexOf(net.minecraft.core.registries.BuiltInRegistries.ITEM
-                                .getKey(st.getItem())
-                                .toString());
-                        return r < 0 ? Integer.MAX_VALUE : r;
+                        return ItemStackFilterMatcher.packingRank(groupFilter, st);
                     })
                     // Match reorderFilteredGroups: same-item overflow packs the fuller stack first, so the
                     // preview shows exactly what the deposit + server re-sort will produce ([64,1] not [1,64]).

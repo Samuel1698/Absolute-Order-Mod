@@ -5,7 +5,7 @@ import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
 import io.github.marcsanzdev.chestseparators.util.FilterPriority;
 import java.util.Map;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
+import io.github.marcsanzdev.chestseparators.util.ItemStackFilterMatcher;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
@@ -33,8 +33,7 @@ public abstract class HopperBlockEntityMixin {
 
                 // Hopper rule ON: enforce the whitelist. Rule OFF: let vanilla decide.
                 if (wl.allowHopper()) {
-                    String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-                    if (!wl.allowedItems().contains(itemId)) {
+                    if (!ItemStackFilterMatcher.matches(wl, stack)) {
                         cir.setReturnValue(false);
                         return;
                     }

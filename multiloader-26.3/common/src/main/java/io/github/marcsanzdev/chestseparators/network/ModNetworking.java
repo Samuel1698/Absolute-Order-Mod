@@ -8,7 +8,8 @@ import io.github.marcsanzdev.chestseparators.ChestSeparatorsState;
 import io.github.marcsanzdev.chestseparators.access.IWhitelistProvider;
 import io.github.marcsanzdev.chestseparators.config.GlobalChestConfig;
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
-import io.github.marcsanzdev.chestseparators.util.FilterPriority;
+import io.github.marcsanzdev.chestseparators.util.FilteredTransfer;
+import io.github.marcsanzdev.chestseparators.util.ItemStackFilterMatcher;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -16,7 +17,6 @@ import java.util.Random;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.CompoundContainer;
@@ -256,11 +256,7 @@ public final class ModNetworking {
                                         SlotWhitelist wl = payload.whitelists().get(i);
 
                                         if (wl.allowManual() && wl.allowShift() && wl.allowHopper()) {
-                                            String itemId = BuiltInRegistries.ITEM
-                                                    .getKey(stack.getItem())
-                                                    .toString();
-
-                                            if (!wl.allowedItems().contains(itemId)) {
+                                            if (!ItemStackFilterMatcher.matches(wl, stack)) {
                                                 ItemStack extracted = targetInventory.removeItemNoUpdate(i);
 
                                                 double dropX = payload.pos().getX() + 0.5D;
@@ -456,14 +452,13 @@ public final class ModNetworking {
             if (available <= 0) continue;
             ItemStack outgoing = stack.copyWithCount(available);
             Item item = stack.getItem();
-            String itemId = BuiltInRegistries.ITEM.getKey(item).toString();
 
             for (Candidate candidate : candidates) {
                 if (outgoing.isEmpty()) break;
-                if (!containerListsItem(candidate.whitelists, itemId)) continue;
+                if (!containerListsItem(candidate.whitelists, outgoing)) continue;
 
                 int before = outgoing.getCount();
-                insertRespectingFilter(candidate.inv, candidate.whitelists, outgoing, itemId);
+                insertRespectingFilter(candidate.inv, candidate.whitelists, outgoing, false);
                 int delta = before - outgoing.getCount();
                 if (delta > 0) {
                     candidate.inv.setChanged();
@@ -519,21 +514,15 @@ public final class ModNetworking {
             ItemStack stack = container.getItem(slot);
             if (stack.isEmpty()) continue;
             Item item = stack.getItem();
-            String itemId = BuiltInRegistries.ITEM.getKey(item).toString();
 
             // Pull items the inventory filters list; with Shift, pull everything (into free space).
-            if (!includeEmpty && !inventoryListsItem(invFilters, itemId)) continue;
+            if (!includeEmpty && !inventoryListsItem(invFilters, stack)) continue;
 
             int take = stack.getCount();
             ItemStack portion = stack.copyWithCount(take);
-            if (includeEmpty) {
-                // Shift: pull everything into whatever free space is left (vanilla spill).
-                inventory.add(portion);
-            } else {
-                // No Shift: only top up / fill the slots whose filter lists this item — never overflow into
-                // unfiltered slots. Any surplus the filtered slots can't hold stays in the container.
-                insertRespectingFilter(inventory, invFilters, portion, itemId);
-            }
+            // Explicitly plan Pull, including Shift overflow, instead of Inventory.add (whose
+            // filter-aware pickup context is intentionally restricted to ground pickups).
+            insertRespectingFilter(inventory, invFilters, portion, includeEmpty);
             int delta = take - portion.getCount();
             if (delta > 0) {
                 stack.shrink(delta);
@@ -580,18 +569,18 @@ public final class ModNetworking {
     }
 
     /** True when any of the player's inventory filters lists the item (so a Fill should pull it in). */
-    private static boolean inventoryListsItem(Map<Integer, SlotWhitelist> invFilters, String itemId) {
+    private static boolean inventoryListsItem(Map<Integer, SlotWhitelist> invFilters, ItemStack stack) {
         if (invFilters == null) return false;
         for (SlotWhitelist wl : invFilters.values()) {
-            if (wl.allowedItems().contains(itemId)) return true;
+            if (ItemStackFilterMatcher.matches(wl, stack)) return true;
         }
         return false;
     }
 
-    /** True if any slot whitelist of the container lists the given item id. */
-    private static boolean containerListsItem(Map<Integer, SlotWhitelist> whitelists, String itemId) {
+    /** True if any slot whitelist of the container lists the given stack. */
+    private static boolean containerListsItem(Map<Integer, SlotWhitelist> whitelists, ItemStack stack) {
         for (SlotWhitelist wl : whitelists.values()) {
-            if (wl.allowedItems().contains(itemId)) return true;
+            if (ItemStackFilterMatcher.matches(wl, stack)) return true;
         }
         return false;
     }
@@ -602,67 +591,23 @@ public final class ModNetworking {
      * filtered slots. Mutates {@code stack}'s count in place.
      */
     private static void insertRespectingFilter(
-            Container inv, Map<Integer, SlotWhitelist> whitelists, ItemStack stack, String itemId) {
-        int size = inv.getContainerSize();
-
-        // Phase 1: top up existing identical stacks in filtered slots.
-        for (int slot = 0; slot < size && !stack.isEmpty(); slot++) {
-            SlotWhitelist wl = whitelists.get(slot);
-            if (wl == null || !wl.allowedItems().contains(itemId)) continue;
-            ItemStack dest = inv.getItem(slot);
-            if (dest.isEmpty() || !ItemStack.isSameItemSameComponents(dest, stack)) continue;
-            int max = Math.min(inv.getMaxStackSize(dest), dest.getMaxStackSize());
-            int space = max - dest.getCount();
-            if (space <= 0) continue;
-            int move = Math.min(Math.min(space, stack.getCount()),
-                    availableInboundRoom(inv, whitelists, slot, itemId));
-            if (move <= 0) continue;
-            dest.grow(move);
-            stack.shrink(move);
-        }
-
-        // Phase 2: drop the remainder into empty filtered slots, in the filter's priority order.
-        List<Integer> emptySlots = new java.util.ArrayList<>();
+            Container inv, Map<Integer, SlotWhitelist> whitelists, ItemStack stack, boolean spill) {
+        // Pull operates on the 36 visible main/hotbar slots, just like its hover preview.
+        // Armor/offhand rules remain enforced on manual/quick-move insertion.
+        boolean playerInventory = inv instanceof Inventory;
+        int size = playerInventory ? Inventory.INVENTORY_SIZE : inv.getContainerSize();
+        List<ItemStack> state = new ArrayList<>(size);
+        for (int slot = 0; slot < size; slot++) state.add(inv.getItem(slot).copy());
+        int moved = FilteredTransfer.insert(state, whitelists, stack, inv::getMaxStackSize,
+                inv::canPlaceItem, spill, playerInventory && !spill);
+        if (moved <= 0) return;
         for (int slot = 0; slot < size; slot++) {
-            SlotWhitelist wl = whitelists.get(slot);
-            if (wl == null || !wl.allowedItems().contains(itemId)) continue;
-            if (!inv.getItem(slot).isEmpty() || !inv.canPlaceItem(slot, stack)) continue;
-            emptySlots.add(slot);
+            ItemStack before = inv.getItem(slot);
+            ItemStack after = state.get(slot);
+            if (before.getCount() != after.getCount()
+                    || !ItemStack.isSameItemSameComponents(before, after)) inv.setItem(slot, after);
         }
-        emptySlots.sort(java.util.Comparator.comparingInt(
-                        (Integer slot) -> FilterPriority.slotPreference(whitelists, slot, itemId))
-                .thenComparingInt(slot -> slot));
-        for (int slot : emptySlots) {
-            if (stack.isEmpty()) break;
-            int max = Math.min(inv.getMaxStackSize(stack), stack.getMaxStackSize());
-            int move = Math.min(Math.min(max, stack.getCount()),
-                    availableInboundRoom(inv, whitelists, slot, itemId));
-            if (move <= 0) continue;
-            inv.setItem(slot, stack.copyWithCount(move));
-            stack.shrink(move);
-        }
-    }
-
-    /** The per-group inbound cap applies only when filling the player's inventory, not storage. */
-    private static int availableInboundRoom(
-            Container inv, Map<Integer, SlotWhitelist> whitelists, int destSlot, String itemId) {
-        if (!(inv instanceof Inventory) || whitelists == null) return Integer.MAX_VALUE;
-        SlotWhitelist filter = whitelists.get(destSlot);
-        if (filter == null || filter.targetCount() <= 0 || filter.groupId() == null) return Integer.MAX_VALUE;
-
-        int held = 0;
-        for (Map.Entry<Integer, SlotWhitelist> entry : whitelists.entrySet()) {
-            if (!filter.groupId().equals(entry.getValue().groupId())
-                    || !entry.getValue().allowedItems().contains(itemId)) continue;
-            int slot = entry.getKey();
-            if (slot < 0 || slot >= inv.getContainerSize()) continue;
-            ItemStack existing = inv.getItem(slot);
-            if (!existing.isEmpty() && BuiltInRegistries.ITEM.getKey(existing.getItem()).toString().equals(itemId)) {
-                held += existing.getCount();
-            }
-        }
-        return io.github.marcsanzdev.chestseparators.util.InventoryTransferPolicy
-                .inboundRoom(filter.targetCount(), held);
+        stack.shrink(moved);
     }
 
     /**
@@ -686,7 +631,7 @@ public final class ModNetworking {
 
         for (java.util.List<Integer> slots : groups.values()) {
             if (slots.size() < 2) continue;
-            java.util.List<String> order = whitelists.get(slots.get(0)).allowedItems();
+            SlotWhitelist groupFilter = whitelists.get(slots.get(0));
 
             // Snapshot the group's non-empty stacks (references), then sort by the filter's priority order.
             java.util.List<ItemStack> stacks = new ArrayList<>();
@@ -696,9 +641,7 @@ public final class ModNetworking {
             }
             if (stacks.isEmpty()) continue;
             stacks.sort(java.util.Comparator.<ItemStack>comparingInt(st -> {
-                        int rank = order.indexOf(
-                                BuiltInRegistries.ITEM.getKey(st.getItem()).toString());
-                        return rank < 0 ? Integer.MAX_VALUE : rank;
+                        return ItemStackFilterMatcher.packingRank(groupFilter, st);
                     })
                     // Tie-break equal-ranked stacks (the same item overflowing several of the group's slots)
                     // by count, fuller first — so a 65-item deposit ends as [64, 1] and not [1, 64].

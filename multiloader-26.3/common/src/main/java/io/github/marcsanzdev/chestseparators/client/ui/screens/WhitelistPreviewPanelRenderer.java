@@ -1,5 +1,6 @@
 package io.github.marcsanzdev.chestseparators.client.ui.screens;
 
+import io.github.marcsanzdev.chestseparators.client.ui.FilterEntryPresentation;
 import io.github.marcsanzdev.chestseparators.client.ModTextures;
 import io.github.marcsanzdev.chestseparators.client.ui.ChestSeparatorsEditor;
 import io.github.marcsanzdev.chestseparators.client.ui.EditorLayout;
@@ -63,7 +64,7 @@ final class WhitelistPreviewPanelRenderer {
                 UUID currentGroupId = wl.groupId();
 
                 if (!session.isPreviewing || !currentGroupId.equals(session.lastHoveredGroupId)) {
-                    session.previewItems = new ArrayList<>(wl.allowedItems());
+                    session.previewItems = new ArrayList<>(wl.serializedRules());
                     session.listScrollY = 0f;
                     session.isPreviewing = true;
                     session.lastHoveredGroupId = currentGroupId;
@@ -184,13 +185,12 @@ final class WhitelistPreviewPanelRenderer {
             if (idx >= totalListItems) break;
 
             String itemIdStr = session.previewItems.get(idx);
-            net.minecraft.world.item.Item item =
-                    net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.tryParse(itemIdStr));
+            net.minecraft.world.item.Item item = FilterEntryPresentation.item(itemIdStr);
 
             int itemY = listViewY + (i * 18) - (int) (session.listScrollY % 18) + 2;
             context.item(item.getDefaultInstance(), listX + 8, itemY);
 
-            String name = item.getName(item.getDefaultInstance()).getString();
+            String name = FilterEntryPresentation.label(itemIdStr).getString();
             context.pose().pushMatrix();
             float scale = 0.75f;
             context.pose().scale(scale, scale);
@@ -258,15 +258,13 @@ final class WhitelistPreviewPanelRenderer {
         for (int i = 0; i < visibleCount; i++) {
             int idx = startIndex + i;
             if (idx >= totalListItems) break;
-            net.minecraft.world.item.Item item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(
-                    net.minecraft.resources.Identifier.tryParse(session.previewItems.get(idx)));
             int itemY = listViewY + (i * 18) - (int) (session.listScrollY % 18) + 2;
 
             if (editor.isHovering(listX + 8, itemY, 16, 16, mouseX, mouseY)
                     && mouseY >= listViewY
                     && mouseY <= listViewY + listViewH) {
                 context.outline(listX + 7, itemY - 1, 18, 18, 0xFFFFFFFF);
-                context.setTooltipForNextFrame(Minecraft.getInstance().font, item.getName(item.getDefaultInstance()), mouseX, mouseY);
+                context.setTooltipForNextFrame(Minecraft.getInstance().font, FilterEntryPresentation.label(session.previewItems.get(idx)), mouseX, mouseY);
             }
         }
     }

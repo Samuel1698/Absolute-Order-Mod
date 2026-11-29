@@ -30,6 +30,7 @@ public class EditorSessionData {
     public Set<Integer> selectedSlots = new HashSet<>();
 
     // Item Filter UI
+    /** Ordered serialized rule entries: registry IDs for ordinary filters, tagged keys for named rules. */
     public List<String> currentAllowedItems = new ArrayList<>();
     public boolean ruleManual = true;
     public boolean ruleShift = true;
@@ -41,7 +42,7 @@ public class EditorSessionData {
     public List<String> visibleLeftListItems = new ArrayList<>();
 
     // --- Drag-to-reorder in the filter's allowed-items list ---
-    /** Item id currently being dragged to a new position, or null when no drag is in progress. */
+    /** Serialized filter entry currently being dragged to a new position, or null when no drag is in progress. */
     public String reorderDragItem = null;
     /** Live cursor position, so the dragged item can be drawn following the mouse. */
     public int reorderMouseX = 0;
@@ -176,6 +177,7 @@ public class EditorSessionData {
     public boolean lastInteractedWasList = false;
 
     // Phase 4.B: Import Preview and Auto-Scroll Engine
+    /** Serialized rule entries for editor and group previews. */
     public List<String> previewItems = new ArrayList<>();
     public boolean isPreviewing = false;
     public int previewType = 0; // 0 = none, 1 = import, 2 = allow all, 3 = clear all

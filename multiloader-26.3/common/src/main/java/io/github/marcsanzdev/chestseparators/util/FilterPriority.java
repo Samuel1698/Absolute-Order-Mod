@@ -5,7 +5,6 @@ import io.github.marcsanzdev.chestseparators.access.IWhitelistProvider;
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
 import java.util.Map;
 import net.minecraft.core.NonNullList;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.Slot;
@@ -49,9 +48,9 @@ public final class FilterPriority {
     }
 
     /** True when this slot's filter explicitly lists the item — i.e. the slot is dedicated to it. */
-    private static boolean isDedicatedTo(Container inventory, int slotIndex, String itemId) {
+    private static boolean isDedicatedTo(Container inventory, int slotIndex, ItemStack stack) {
         SlotWhitelist whitelist = whitelistFor(inventory, slotIndex);
-        return whitelist != null && whitelist.allowedItems().contains(itemId);
+        return ItemStackFilterMatcher.matches(whitelist, stack);
     }
 
     /** How many slots of the same group come before this one, i.e. its rank inside the group. */
@@ -74,19 +73,27 @@ public final class FilterPriority {
      *
      * <p>Groups smaller than their item list simply run out of exact matches and fall back to the nearest
      * slot, which is the same order read from a shorter row. Shared by every placement path so the shift,
-     * hopper, grab and deposit routes all lay items out in the same order.
+     * hopper, grab and deposit routes all lay items out in the same order. Named rules outrank
+     * generic rules before this within-group score is considered.
      */
-    public static int slotPreference(Map<Integer, SlotWhitelist> whitelists, int slotIndex, String itemId) {
+    public static int slotPreference(Map<Integer, SlotWhitelist> whitelists, int slotIndex, ItemStack stack) {
         if (whitelists == null) return Integer.MAX_VALUE;
-        SlotWhitelist whitelist = whitelists.get(slotIndex);
-        if (whitelist == null) return Integer.MAX_VALUE;
-        int itemRank = whitelist.allowedItems().indexOf(itemId);
-        if (itemRank < 0) return Integer.MAX_VALUE;
-        return Math.abs(positionInGroup(whitelists, slotIndex, whitelist) - itemRank);
+        SlotWhitelist filter = whitelists.get(slotIndex);
+        if (filter == null) return Integer.MAX_VALUE;
+        int rank = ItemStackFilterMatcher.bestMatchIndex(filter.matchingRules(), stack);
+        if (rank < 0) return Integer.MAX_VALUE;
+        return score(filter, rank, Math.abs(positionInGroup(whitelists, slotIndex, filter) - rank));
     }
 
-    private static int preference(Container inventory, int slotIndex, String itemId) {
-        return slotPreference(whitelistsOf(inventory), slotIndex, itemId);
+    private static int score(SlotWhitelist filter, int rank, int distance) {
+        // Reserve disjoint score bands for the three specificity levels. Inventory sizes
+        // and rule-list lengths are far below this cap; no-match remains MAX_VALUE.
+        int specificity = filter.matchingRules().get(rank).mode().specificity();
+        return (2 - specificity) * 1000000 + Math.min(distance, 999999);
+    }
+
+    private static int preference(Container inventory, int slotIndex, ItemStack stack) {
+        return slotPreference(whitelistsOf(inventory), slotIndex, stack);
     }
 
     /**
@@ -98,13 +105,13 @@ public final class FilterPriority {
      * normal slot order. (Fixes emeralds landing in the second slot of a [diamond, emerald] filter while no
      * diamonds are stored.)
      */
-    private static int occupancyPreference(Slot slot, String itemId) {
+    private static int occupancyPreference(Slot slot, ItemStack stack) {
         Container inv = slot.container;
         Map<Integer, SlotWhitelist> whitelists = whitelistsOf(inv);
         if (whitelists == null) return Integer.MAX_VALUE;
         SlotWhitelist whitelist = whitelists.get(slot.getContainerSlot());
         if (whitelist == null) return Integer.MAX_VALUE;
-        int itemRank = whitelist.allowedItems().indexOf(itemId);
+        int itemRank = ItemStackFilterMatcher.bestMatchIndex(whitelist.matchingRules(), stack);
         if (itemRank < 0) return Integer.MAX_VALUE;
 
         int position = 0; // how many group slots come before this one (its index inside the group)
@@ -118,11 +125,10 @@ public final class FilterPriority {
             if (idx < 0 || idx >= inv.getContainerSize()) continue;
             ItemStack existing = inv.getItem(idx);
             if (existing.isEmpty()) continue;
-            int occRank = other.allowedItems()
-                    .indexOf(BuiltInRegistries.ITEM.getKey(existing.getItem()).toString());
+            int occRank = ItemStackFilterMatcher.bestMatchIndex(other.matchingRules(), existing);
             if (occRank >= 0 && occRank < itemRank) higherPresent++;
         }
-        return Math.abs(position - higherPresent);
+        return score(whitelist, itemRank, Math.abs(position - higherPresent));
     }
 
     /**
@@ -135,10 +141,10 @@ public final class FilterPriority {
             int otherIndex,
             Container candidateInv,
             int candidateIndex,
-            String itemId,
+            ItemStack stack,
             boolean otherComesFirst) {
-        int otherPreference = preference(otherInv, otherIndex, itemId);
-        int candidatePreference = preference(candidateInv, candidateIndex, itemId);
+        int otherPreference = preference(otherInv, otherIndex, stack);
+        int candidatePreference = preference(candidateInv, candidateIndex, stack);
         if (otherPreference != candidatePreference) return otherPreference < candidatePreference;
         return otherComesFirst;
     }
@@ -156,23 +162,22 @@ public final class FilterPriority {
      */
     public static boolean shouldDefer(NonNullList<Slot> slots, int start, int end, Slot candidate, ItemStack stack) {
         if (stack.isEmpty()) return false;
-        String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
 
-        boolean candidateIsDedicated = isDedicatedTo(candidate.container, candidate.getContainerSlot(), itemId);
-        int candidatePreference = candidateIsDedicated ? occupancyPreference(candidate, itemId) : Integer.MAX_VALUE;
+        boolean candidateIsDedicated = isDedicatedTo(candidate.container, candidate.getContainerSlot(), stack);
+        int candidatePreference = candidateIsDedicated ? occupancyPreference(candidate, stack) : Integer.MAX_VALUE;
         int candidatePosition = candidateIsDedicated ? slots.indexOf(candidate) : -1;
         int from = Math.max(0, start);
         int to = Math.min(end, slots.size());
         for (int i = from; i < to; i++) {
             Slot other = slots.get(i);
             if (other == candidate) continue;
-            if (!isDedicatedTo(other.container, other.getContainerSlot(), itemId)) continue;
+            if (!isDedicatedTo(other.container, other.getContainerSlot(), stack)) continue;
             // A dedicated candidate only steps aside for a slot the filter's order ranks above it given the
             // group's current contents (occupancy-aware, so absent higher-priority items never reserve a
             // slot); an undedicated candidate steps aside for any dedicated slot at all. The strict
             // preference-then-index comparison keeps this a total order, so two slots can't both defer.
             if (candidateIsDedicated) {
-                int otherPreference = occupancyPreference(other, itemId);
+                int otherPreference = occupancyPreference(other, stack);
                 boolean otherIsBetter = otherPreference < candidatePreference
                         || (otherPreference == candidatePreference && i < candidatePosition);
                 if (!otherIsBetter) continue;
@@ -190,17 +195,16 @@ public final class FilterPriority {
      */
     public static boolean shouldDefer(Container inventory, int candidateSlot, ItemStack stack) {
         if (stack.isEmpty()) return false;
-        String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
 
-        boolean candidateIsDedicated = isDedicatedTo(inventory, candidateSlot, itemId);
+        boolean candidateIsDedicated = isDedicatedTo(inventory, candidateSlot, stack);
 
         int maxCount = Math.min(inventory.getMaxStackSize(stack), stack.getMaxStackSize());
         for (int i = 0; i < inventory.getContainerSize(); i++) {
             if (i == candidateSlot) continue;
-            if (!isDedicatedTo(inventory, i, itemId)) continue;
+            if (!isDedicatedTo(inventory, i, stack)) continue;
             // Same rule as the shift-click path: a dedicated slot yields only to one the filter's order
             // ranks above it.
-            if (candidateIsDedicated && !isBetterFor(inventory, i, inventory, candidateSlot, itemId, i < candidateSlot))
+            if (candidateIsDedicated && !isBetterFor(inventory, i, inventory, candidateSlot, stack, i < candidateSlot))
                 continue;
             if (hasRoom(inventory.getItem(i), stack, maxCount) && inventory.canPlaceItem(i, stack)) {
                 return true;

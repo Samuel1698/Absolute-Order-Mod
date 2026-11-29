@@ -22,7 +22,7 @@ subprojects {
     apply plugin: 'maven-publish'
 
     base {
-        // Publishable jars are "Absolute Order fork 2.1.0"; loader + MC version go in the remapJar classifier.
+        // Publishable jars use mod_version; loader + MC version go in the Fabric shadowJar classifier.
         archivesName = rootProject.archives_name
     }
 
