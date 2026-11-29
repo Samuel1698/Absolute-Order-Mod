@@ -10,7 +10,7 @@ import java.util.List;
  * reserved prefix cannot occur in a Minecraft item identifier; names are
  * encoded independently so delimiters, spaces and Unicode survive round trips.
  */
-final class ItemMatchRuleStorage {
+public final class ItemMatchRuleStorage {
     private static final String PREFIX = "!ao-rule-v1:";
     private static final String RESERVED = "!ao-rule-";
 
@@ -24,7 +24,7 @@ final class ItemMatchRuleStorage {
         return entries.stream().map(ItemMatchRuleStorage::decodeEntry).toList();
     }
 
-    private static String encodeEntry(ItemMatchRule rule) {
+    public static String encodeEntry(ItemMatchRule rule) {
         return switch (rule.mode()) {
             case ITEM_TYPE -> {
                 if (rule.itemId().startsWith(RESERVED)) {
@@ -38,7 +38,7 @@ final class ItemMatchRuleStorage {
         };
     }
 
-    private static ItemMatchRule decodeEntry(String entry) {
+    public static ItemMatchRule decodeEntry(String entry) {
         if (!entry.startsWith(RESERVED)) return ItemMatchRule.itemType(entry);
         if (!entry.startsWith(PREFIX)) throw new IllegalArgumentException("Unknown item rule version");
         String[] parts = entry.substring(PREFIX.length()).split(":", -1);
@@ -49,6 +49,11 @@ final class ItemMatchRuleStorage {
             return ItemMatchRule.itemTypeAndName(decodeText(parts[1]), decodeText(parts[2]));
         }
         throw new IllegalArgumentException("Invalid serialized item rule");
+    }
+
+    /** True for a named (or reserved future) entry, never for a registry ID. */
+    public static boolean isNamedEntry(String entry) {
+        return entry.startsWith(RESERVED);
     }
 
     private static String encodeText(String value) {

@@ -277,5 +277,15 @@
   "message.chestseparators.push_no_filters": "This chest has no filters yet.",
   "message.chestseparators.push_no_slot": "No free filter slot for these items.",
   "message.chestseparators.pull_no_filters": "Your inventory has no filters yet.",
-  "message.chestseparators.pull_no_match": "Nothing here matches your filters."
+  "message.chestseparators.pull_no_match": "Nothing here matches your filters.",
+  "gui.chestseparators.extracted_candidates": "Extracted items: %s",
+  "gui.chestseparators.named_import_title": "Import Extracted (%s/%s)",
+  "button.chestseparators.match_type": "Item type only",
+  "button.chestseparators.match_type_name": "Item type and custom name",
+  "button.chestseparators.match_name": "Custom name only",
+  "gui.chestseparators.named_type_entry": "%s (%s)",
+  "gui.chestseparators.named_only_entry": "Name only: %s",
+  "gui.chestseparators.named_rule_counts": "Types: %s | Named: %s",
+  "gui.chestseparators.named_draft_label": "Named rules (preview only)",
+  "message.chestseparators.named_draft_not_ready": "Named rules cannot be saved until transfer support is ready."
 }

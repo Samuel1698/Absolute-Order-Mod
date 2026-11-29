@@ -32,6 +32,7 @@ final class FilterClickHandler {
     }
 
     boolean onMouseClicked(double mouseX, double mouseY, int button) {
+        if (screen.handleImportClick(mouseX, mouseY, button)) return true;
         // Forward clicks to the active popup and block all background interaction.
         if (session.isUnsavedPopupOpen) {
             for (io.github.marcsanzdev.chestseparators.client.ui.widgets.CustomWidget widget :

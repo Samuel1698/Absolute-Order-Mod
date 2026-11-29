@@ -65,3 +65,32 @@ Build from `multiloader-26.3` with Java 25:
   logic still uses the legacy view. Do not create named filters manually or
   deploy this intermediate branch to production. Full Gradle tests, including
   the persistent codecs, packet codec, and clipboard, must run under Java 25.
+
+
+## Patch 0025 — Import Extracted draft UI
+
+- `extractRulesFromSelection()` resolves the actual selected slots (including
+  offset inventory keys), keeps each distinct item type/custom-name pair and
+  uses the same custom-name component as the shared matcher. Unnamed items and
+  search-result imports remain type-only.
+- A modal prompts once per distinct named candidate; all three modes are
+  offered even when a generic filter for that type is already present. Cancel
+  or Escape discards the entire pending import; nothing is added until all
+  choices are complete. The left list uses the ordered serialized rule keys,
+  and can search by name, remove or reorder distinct named entries. Name-only
+  rows use a name-tag icon. Existing hover and preset detail renderers can now
+  display serialized entries too. New UI strings use English localization
+  fallback; existing strings are untouched.
+- This is a **draft-only development milestone**. `canSaveCurrentGroup()`
+  intentionally refuses to save named entries, including Save and Exit. A
+  named draft can be inspected, reordered or removed, but must not be synced
+  to the live inventory until all server and client transfer checks have been
+  migrated. Remove this guard only after all enforcement paths and protocol
+  compatibility are implemented. Ordinary type-only filters still save.
+- Import hover shows detected candidates (named type + name identity before
+  the user chooses a mode), not a prediction of final rule choices. The
+  existing item-type grid remains a type-only picker.
+- Automated tests cover import order, modes, duplicates, coexistence with
+  generic entries, cancellation and reserved entry recognition. Minecraft
+  Java 25 compile and UI testing must still be run by the user. Do not deploy
+  this intermediate build to production.

@@ -6,18 +6,14 @@ import io.github.marcsanzdev.chestseparators.client.EditorState;
 import io.github.marcsanzdev.chestseparators.config.GlobalChestConfig;
 import io.github.marcsanzdev.chestseparators.data.ChestConfigManager;
 import io.github.marcsanzdev.chestseparators.mixin.client.HandledScreenAccessor;
-import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
-import net.minecraft.world.item.Item;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.network.chat.Component;
 import net.minecraft.ChatFormatting;
-import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 
 public class EditorInputHandler {
@@ -126,19 +122,7 @@ public class EditorInputHandler {
                     return false;
                 }
                 if (session.isDraggingListScroll) {
-                    List<String> displayedAllowedItems = new ArrayList<>();
-                    String wlSearch = editor.whitelistSearchBox != null
-                            ? editor.whitelistSearchBox.getValue().toLowerCase()
-                            : "";
-                    for (String id : session.currentAllowedItems) {
-                        Item item = BuiltInRegistries.ITEM.getValue(Identifier.tryParse(id));
-                        if (item != null
-                                && (wlSearch.isEmpty()
-                                        || item.getName(item.getDefaultInstance())
-                                                .getString()
-                                                .toLowerCase()
-                                                .contains(wlSearch))) displayedAllowedItems.add(id);
-                    }
+                    List<String> displayedAllowedItems = session.visibleLeftListItems;
 
                     int totalListHeight = displayedAllowedItems.size() * 18
                             + io.github.marcsanzdev.chestseparators.client.ui.EditorLayout.LIST_TRAILING_PADDING;

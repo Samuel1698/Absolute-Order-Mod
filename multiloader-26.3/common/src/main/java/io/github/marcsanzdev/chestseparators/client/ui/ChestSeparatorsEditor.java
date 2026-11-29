@@ -12,6 +12,9 @@ import io.github.marcsanzdev.chestseparators.client.ui.widgets.ToolButtonWidget;
 import io.github.marcsanzdev.chestseparators.config.GlobalChestConfig;
 import io.github.marcsanzdev.chestseparators.data.ChestConfigManager;
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
+import io.github.marcsanzdev.chestseparators.data.ItemMatchRule;
+import io.github.marcsanzdev.chestseparators.data.ItemMatchRuleStorage;
+import io.github.marcsanzdev.chestseparators.util.ItemStackFilterMatcher;
 import io.github.marcsanzdev.chestseparators.mixin.client.HandledScreenAccessor;
 import io.github.marcsanzdev.chestseparators.util.ChestPosStorage;
 import java.util.*;
@@ -760,7 +763,7 @@ public class ChestSeparatorsEditor {
                         session.selectedSlots.add(entry.getKey());
 
                         if (!loadedRules) {
-                            session.currentAllowedItems.addAll(entry.getValue().allowedItems());
+                            session.currentAllowedItems.addAll(entry.getValue().serializedRules());
                             session.ruleManual = entry.getValue().allowManual();
                             session.ruleShift = entry.getValue().allowShift();
                             session.ruleHopper = entry.getValue().allowHopper();
@@ -782,13 +785,19 @@ public class ChestSeparatorsEditor {
         this.screenEditFilter.init();
     }
 
+    public boolean canSaveCurrentGroup() {
+        // Temporary development guard: named rules are not yet enforced by every transfer path.
+        return session.currentAllowedItems.stream().noneMatch(ItemMatchRuleStorage::isNamedEntry);
+    }
+
     public void saveCurrentGroup() {
+        if (!canSaveCurrentGroup()) return;
         var whitelists = ChestConfigManager.getInstance().getCurrentWhitelists();
         if (whitelists == null) whitelists = new java.util.HashMap<>();
 
         for (int slotIndex : session.selectedSlots) {
             io.github.marcsanzdev.chestseparators.data.SlotWhitelist wl =
-                    new io.github.marcsanzdev.chestseparators.data.SlotWhitelist(
+                    SlotWhitelist.fromSerializedRules(
                             session.selectedGroupId,
                             new ArrayList<>(session.currentAllowedItems),
                             session.ruleManual,
@@ -1153,26 +1162,28 @@ public class ChestSeparatorsEditor {
         if (this.inputHandler != null) this.inputHandler.handleClick(mouseX, mouseY, button);
     }
 
-    public List<String> extractItemsFromSelection() {
-        Set<String> extracted = new LinkedHashSet<>();
-        if (accessor.getHandler() != null && accessor.getHandler().slots != null) {
-            // selectedSlots holds slot KEYS, not raw handler indices: player-inventory keys carry the
-            // PLAYER_KEY_OFFSET, so indexing the handler directly missed every inventory slot (the offset
-            // key is out of range) and the import button did nothing for inventory filters. Resolve each
-            // key back to its Slot, which works for both the chest (offset 0) and the inventory.
-            for (int key : session.selectedSlots) {
-                Slot slot = slotForKey(key);
-                if (slot == null) continue;
-                ItemStack stack = slot.getItem();
-                if (!stack.isEmpty()) {
-                    String id = net.minecraft.core.registries.BuiltInRegistries.ITEM
-                            .getKey(stack.getItem())
-                            .toString();
-                    if (!session.currentAllowedItems.contains(id)) extracted.add(id);
-                }
-            }
+    public List<ItemMatchRule> extractRulesFromSelection() {
+        Set<ItemMatchRule> extracted = new LinkedHashSet<>();
+        if (accessor.getHandler() == null || accessor.getHandler().slots == null) return new ArrayList<>();
+        // Keys are namespaced: resolve to the actual slot instead of treating them as menu indices.
+        // Sort keys to make the order of multi-item import dialogs deterministic.
+        for (int key : session.selectedSlots.stream().sorted().toList()) {
+            Slot slot = slotForKey(key);
+            if (slot == null || !slot.hasItem()) continue;
+            ItemStack stack = slot.getItem();
+            if (!isItemAllowedForFilter(stack.getItem())) continue;
+            String id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            String name = ItemStackFilterMatcher.customName(stack);
+            extracted.add(name == null ? ItemMatchRule.itemType(id) : ItemMatchRule.itemTypeAndName(id, name));
         }
         return new ArrayList<>(extracted);
+    }
+
+    public List<String> extractItemsFromSelection() {
+        // Hover preview shows the actual candidate identities, before a matching mode is selected.
+        return extractRulesFromSelection().stream().map(ItemMatchRuleStorage::encodeEntry)
+                .filter(entry -> ItemMatchRuleStorage.isNamedEntry(entry) || !session.currentAllowedItems.contains(entry))
+                .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
     }
 
     public void buildCustomChestTab() {
@@ -1335,25 +1346,11 @@ public class ChestSeparatorsEditor {
     public void updateWhitelistSearchCache() {
         session.visibleLeftListItems.clear();
         String wlSearch = this.whitelistSearchBox != null
-                ? this.whitelistSearchBox.getValue().toLowerCase()
+                ? this.whitelistSearchBox.getValue()
                 : "";
 
-        for (String id : session.currentAllowedItems) {
-            Item item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.tryParse(id));
-            if (item != null) {
-                boolean matches = false;
-                if (wlSearch.isEmpty()) {
-                    matches = true;
-                } else if (wlSearch.startsWith("#")) {
-                    String searchTag = wlSearch.substring(1);
-                    matches = item.builtInRegistryHolder().tags().anyMatch(t -> t.location().getPath()
-                            .contains(searchTag));
-                } else {
-                    matches = item.getName(item.getDefaultInstance()).getString().toLowerCase().contains(wlSearch);
-                }
-
-                if (matches) session.visibleLeftListItems.add(id);
-            }
+        for (String entry : session.currentAllowedItems) {
+            if (FilterEntryPresentation.matchesSearch(entry, wlSearch)) session.visibleLeftListItems.add(entry);
         }
     }
 

@@ -2,6 +2,8 @@ package io.github.marcsanzdev.chestseparators.client.ui.screens;
 
 import io.github.marcsanzdev.chestseparators.client.ui.ChestSeparatorsEditor;
 import io.github.marcsanzdev.chestseparators.client.ui.EditorLayout;
+import io.github.marcsanzdev.chestseparators.client.ui.FilterEntryPresentation;
+import io.github.marcsanzdev.chestseparators.data.ItemMatchRuleStorage;
 import io.github.marcsanzdev.chestseparators.client.ui.EditorSessionData;
 import io.github.marcsanzdev.chestseparators.config.GlobalChestConfig;
 import java.util.ArrayList;
@@ -11,7 +13,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.item.Item;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 
 /**
@@ -52,8 +53,10 @@ final class FilterPanelRenderer {
             activeScrollY = session.listScrollY;
         }
 
-        int allowedCount = session.currentAllowedItems.size();
-        int blockedCount = session.allGameItems.size() - allowedCount;
+        int allowedCount = (int) session.currentAllowedItems.stream()
+                .filter(entry -> !ItemMatchRuleStorage.isNamedEntry(entry)).count();
+        int namedCount = session.currentAllowedItems.size() - allowedCount;
+        int blockedCount = Math.max(0, session.allGameItems.size() - allowedCount);
 
         context.pose().pushMatrix();
         float scaleC = 0.8f;
@@ -63,7 +66,9 @@ final class FilterPanelRenderer {
             if (session.previewType == 1)
                 context.text(
                         Minecraft.getInstance().font,
-                        Component.translatable("gui.chestseparators.new_detected", activeListToRender.size()),
+                        activeListToRender.stream().anyMatch(ItemMatchRuleStorage::isNamedEntry)
+                                ? Component.translatable("gui.chestseparators.extracted_candidates", activeListToRender.size())
+                                : Component.translatable("gui.chestseparators.new_detected", activeListToRender.size()),
                         (int) ((listX + 8) / scaleC),
                         (int) ((listY + 9) / scaleC),
                         0xFF55FF55,
@@ -87,14 +92,16 @@ final class FilterPanelRenderer {
         } else {
             context.text(
                     Minecraft.getInstance().font,
-                    Component.translatable("gui.chestseparators.allowed", allowedCount),
+                    namedCount == 0 ? Component.translatable("gui.chestseparators.allowed", allowedCount)
+                            : Component.translatable("gui.chestseparators.named_rule_counts", allowedCount, namedCount),
                     (int) ((listX + 8) / scaleC),
                     (int) ((listY + 5) / scaleC),
                     0xFF55FF55,
                     false);
             context.text(
                     Minecraft.getInstance().font,
-                    Component.translatable("gui.chestseparators.blocked", blockedCount),
+                    namedCount == 0 ? Component.translatable("gui.chestseparators.blocked", blockedCount)
+                            : Component.translatable("gui.chestseparators.named_draft_label"),
                     (int) ((listX + 8) / scaleC),
                     (int) ((listY + 13) / scaleC),
                     0xFFFF5555,
@@ -165,7 +172,7 @@ final class FilterPanelRenderer {
             // the same entry twice.
             if (!session.reorderFromGrid && itemIdStr.equals(session.reorderDragItem)) continue;
 
-            Item item = BuiltInRegistries.ITEM.getValue(Identifier.tryParse(itemIdStr));
+            Item item = FilterEntryPresentation.item(itemIdStr);
             int itemY = listViewY + (i * 18) - (int) (activeScrollY % 18) + 2;
 
             // Settle animation: right after a drop, every row starts from where it used to be and slides
@@ -182,7 +189,7 @@ final class FilterPanelRenderer {
 
             context.item(item.getDefaultInstance(), listX + 8, itemY);
 
-            String name = item.getName(item.getDefaultInstance()).getString();
+            String name = FilterEntryPresentation.label(itemIdStr).getString();
             context.pose().pushMatrix();
             float scale = 0.75f;
             context.pose().scale(scale, scale);
@@ -201,6 +208,12 @@ final class FilterPanelRenderer {
                     false);
             context.pose().popMatrix();
 
+            if (editor.isHovering(listX + 8, itemY, listW - 32, 16, mouseX, mouseY)
+                    && mouseY >= listViewY && mouseY < listViewY + listViewH
+                    && ItemMatchRuleStorage.isNamedEntry(itemIdStr)) {
+                context.setTooltipForNextFrame(Minecraft.getInstance().font,
+                        FilterEntryPresentation.label(itemIdStr), mouseX, mouseY);
+            }
             if (!session.isPreviewing || session.previewType == 3) {
                 int crossX = listX + listW - 22;
                 int crossY = itemY + 4;

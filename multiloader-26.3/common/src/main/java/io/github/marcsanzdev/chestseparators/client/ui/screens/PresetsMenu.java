@@ -1,5 +1,6 @@
 package io.github.marcsanzdev.chestseparators.client.ui.screens;
 
+import io.github.marcsanzdev.chestseparators.client.ui.FilterEntryPresentation;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.marcsanzdev.chestseparators.client.ModTextures;
 import io.github.marcsanzdev.chestseparators.client.ui.ChestSeparatorsEditor;
@@ -629,10 +630,10 @@ public final class PresetsMenu {
                     colors.getOrDefault(entry.getKey(), 0x99888888),
                     entry.getValue().size(),
                     null));
-            if (wl.allowedItems().isEmpty()) {
+            if (wl.matchingRules().isEmpty()) {
                 rows.add(new DetailRow(false, 0, 0, null)); // "empty filter" line
             } else {
-                for (String id : wl.allowedItems()) rows.add(new DetailRow(false, 0, 0, id));
+                for (String id : wl.serializedRules()) rows.add(new DetailRow(false, 0, 0, id));
             }
         }
         return rows;
@@ -741,10 +742,10 @@ public final class PresetsMenu {
                 continue;
             }
 
-            Item item = BuiltInRegistries.ITEM.getValue(Identifier.tryParse(row.itemId()));
+            Item item = FilterEntryPresentation.item(row.itemId());
             context.item(item.getDefaultInstance(), x + 22, ry);
 
-            String name = item.getName(item.getDefaultInstance()).getString();
+            String name = FilterEntryPresentation.label(row.itemId()).getString();
             context.pose().pushMatrix();
             float s = 0.75f;
             context.pose().scale(s, s);
