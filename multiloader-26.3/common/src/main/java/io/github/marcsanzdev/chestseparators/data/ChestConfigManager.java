@@ -768,14 +768,23 @@ public class ChestConfigManager {
         return data;
     }
 
-    private void writeRawData(Map<Integer, int[]> visualConfig, Map<Integer, SlotWhitelist> filters, Path path) {
-        writeRawData(visualConfig, filters, null, path);
+    // Active world/container configurations still disappear from disk when cleared.
+    static void writeRawData(Map<Integer, int[]> visualConfig, Map<Integer, SlotWhitelist> filters, Path path) {
+        writeRawData(visualConfig, filters, null, path, false);
     }
 
-    private void writeRawData(
+    // A saved preset is identified by the existence of its file, not by its contents.
+    // Keep even a nameless, completely empty preset so Load can clear a layout intentionally.
+    static void writePresetData(
             Map<Integer, int[]> visualConfig, Map<Integer, SlotWhitelist> filters, String name, Path path) {
+        writeRawData(visualConfig, filters, name, path, true);
+    }
+
+    private static void writeRawData(
+            Map<Integer, int[]> visualConfig, Map<Integer, SlotWhitelist> filters, String name, Path path,
+            boolean keepEmpty) {
         if (path == null) return;
-        if (visualConfig.isEmpty() && (filters == null || filters.isEmpty())) {
+        if (!keepEmpty && visualConfig.isEmpty() && (filters == null || filters.isEmpty())) {
             try {
                 Files.deleteIfExists(path);
             } catch (IOException ignored) {
@@ -1034,12 +1043,12 @@ public class ChestConfigManager {
         return name;
     }
 
-    /** Renames a preset in place (rewrites its file keeping the layout and filters). No-op if empty. */
+    /** Renames a preset in place (rewrites its file keeping the layout and filters). No-op if unsaved. */
     private void setPresetNameForFile(Path path, String name) {
         if (!Files.exists(path)) return;
         RawData data = readRawData(path);
         String trimmed = name == null ? "" : name.trim();
-        writeRawData(data.visual, data.filters, trimmed, path);
+        writePresetData(data.visual, data.filters, trimmed, path);
         presetNameCache.put(path.toString(), trimmed);
     }
 
@@ -1228,7 +1237,7 @@ public class ChestConfigManager {
         // Overwriting a slot keeps its existing name (see saveChestPreset).
         Path path = getInventoryPresetFile(index);
         String name = getPresetNameForFile(path);
-        writeRawData(vis, fil, name, path);
+        writePresetData(vis, fil, name, path);
         invalidatePresetNameForFile(path);
     }
 
@@ -1282,7 +1291,7 @@ public class ChestConfigManager {
         Path path = getChestPresetFile(size, index);
         // Overwriting a slot keeps whatever name it already had, so a re-save does not wipe a rename.
         String name = getPresetNameForFile(path);
-        writeRawData(chestOnlyVisual(), chestOnlyWhitelists(), name, path);
+        writePresetData(chestOnlyVisual(), chestOnlyWhitelists(), name, path);
         invalidatePresetNameForFile(path);
     }
 
