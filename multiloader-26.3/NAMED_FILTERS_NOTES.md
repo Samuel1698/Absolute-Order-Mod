@@ -38,3 +38,30 @@ patch generation: `AbsoluteOrder-fork-source-mc26.3-v6.zip`.
 
 Build from `multiloader-26.3` with Java 25:
 `./gradlew :common:test :fabric:build --no-daemon`.
+
+## Patch 0023 — ordered storage and transport (still not enabled)
+
+- `SlotWhitelist.matchingRules()` now stores immutable, ordered rules. The
+  legacy constructor and cached `allowedItems()` view expose type-only entries;
+  named entries never become broad type-only predicates. Migrate remaining
+  legacy consumers before enabling named filters in the editor.
+- `ItemMatchRuleStorage` is the common serializer for persistent Minecraft
+  codecs (block entities, minecarts, item components), local NBT (inventory,
+  Ender Chest, other containers, presets), and the existing six filter payloads.
+  The existing string-list shape is unchanged: plain item IDs are unchanged;
+  named entries use the reserved `!ao-rule-v1:` prefix, explicit mode and
+  URL-safe Base64 UTF-8 fields. Order, duplicate type IDs, exact case, whitespace,
+  and Unicode are preserved. Unknown versions and malformed tagged entries
+  are rejected rather than interpreted as generic item IDs.
+- History snapshots reuse immutable filters; clipboard pastes remap group IDs
+  without losing ordered rules, flags, or target counts. Existing preset paths
+  use the same local NBT reader/writer.
+- The wire field layout is unchanged, and legacy type-only data stays identical.
+  This is not a negotiation mechanism: older clients/servers cannot interpret
+  tagged named entries. Do not mix versions or downgrade worlds containing
+  named filters; use matching fork builds on both ends. A capability/version
+  guard must be considered before enabling named filters for general use.
+- The editor still only creates type-only entries, and the existing transfer
+  logic still uses the legacy view. Do not create named filters manually or
+  deploy this intermediate branch to production. Full Gradle tests, including
+  the persistent codecs, packet codec, and clipboard, must run under Java 25.

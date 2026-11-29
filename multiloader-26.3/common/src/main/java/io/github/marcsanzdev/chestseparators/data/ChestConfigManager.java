@@ -174,15 +174,8 @@ public class ChestConfigManager {
         Map<Integer, SlotWhitelist> copy = new HashMap<>();
         for (Map.Entry<Integer, SlotWhitelist> entry : source.entrySet()) {
             SlotWhitelist orig = entry.getValue();
-            copy.put(
-                    entry.getKey(),
-                    new SlotWhitelist(
-                            orig.groupId(),
-                            new ArrayList<>(orig.allowedItems()),
-                            orig.allowManual(),
-                            orig.allowShift(),
-                            orig.allowHopper(),
-                            orig.targetCount()));
+            // SlotWhitelist and its ordered rule list are immutable.
+            copy.put(entry.getKey(), orig);
         }
         return copy;
     }
@@ -762,35 +755,7 @@ public class ChestConfigManager {
                             int slot = Integer.parseInt(key);
                             wlRoot.getCompound(key).ifPresent(wlTag -> {
 
-                                // Safely extract UUID from an Optional String
-                                UUID groupId = wlTag.getString("GroupId")
-                                        .map(str -> {
-                                            try {
-                                                return UUID.fromString(str);
-                                            } catch (Exception e) {
-                                                return UUID.randomUUID();
-                                            }
-                                        })
-                                        .orElseGet(UUID::randomUUID);
-
-                                java.util.List<String> items = new ArrayList<>();
-
-                                // getString(i) returns Optional in these mappings; use ifPresent to extract safely.
-                                wlTag.getList("AllowedItems").ifPresent(list -> {
-                                    for (int i = 0; i < list.size(); i++) {
-                                        list.getString(i).ifPresent(items::add);
-                                    }
-                                });
-
-                                // Safely extract booleans using orElse() fallback
-                                boolean manual = wlTag.getBoolean("AllowManual").orElse(true);
-                                boolean shift = wlTag.getBoolean("AllowShift").orElse(true);
-                                boolean hopper = wlTag.getBoolean("AllowHopper").orElse(true);
-                                // Optional so files written before target counts still load (defaulting to 0).
-                                int target = wlTag.getInt("TargetCount").orElse(0);
-
-                                data.filters.put(
-                                        slot, new SlotWhitelist(groupId, items, manual, shift, hopper, target));
+                                data.filters.put(slot, readWhitelistTag(wlTag));
                             });
                         } catch (Exception ignored) {
                         }
@@ -833,23 +798,7 @@ public class ChestConfigManager {
         if (filters != null && !filters.isEmpty()) {
             CompoundTag wlRoot = new CompoundTag();
             for (Map.Entry<Integer, SlotWhitelist> entry : filters.entrySet()) {
-                CompoundTag wlTag = new CompoundTag();
-                SlotWhitelist wl = entry.getValue();
-
-                // Save UUID as String to avoid missing method errors
-                wlTag.putString("GroupId", wl.groupId().toString());
-
-                net.minecraft.nbt.ListTag itemsList = new net.minecraft.nbt.ListTag();
-                for (String item : wl.allowedItems()) {
-                    itemsList.add(net.minecraft.nbt.StringTag.valueOf(item));
-                }
-                wlTag.put("AllowedItems", itemsList);
-                wlTag.putBoolean("AllowManual", wl.allowManual());
-                wlTag.putBoolean("AllowShift", wl.allowShift());
-                wlTag.putBoolean("AllowHopper", wl.allowHopper());
-                wlTag.putInt("TargetCount", wl.targetCount());
-
-                wlRoot.put(String.valueOf(entry.getKey()), wlTag);
+                wlRoot.put(String.valueOf(entry.getKey()), writeWhitelistTag(entry.getValue()));
             }
             root.put("Whitelists", wlRoot);
         }
@@ -859,6 +808,40 @@ public class ChestConfigManager {
         } catch (IOException e) {
             LOGGER.error("chestseparators: I/O error", e);
         }
+    }
+
+    // Shared by all local inventory/container/preset files; kept separate from
+    // the path and layout logic so both legacy and named entries can be tested.
+    static SlotWhitelist readWhitelistTag(CompoundTag tag) {
+        UUID groupId = tag.getString("GroupId").map(str -> {
+            try {
+                return UUID.fromString(str);
+            } catch (IllegalArgumentException e) {
+                return UUID.randomUUID();
+            }
+        }).orElseGet(UUID::randomUUID);
+        java.util.List<String> items = new ArrayList<>();
+        tag.getList("AllowedItems").ifPresent(list -> {
+            for (int i = 0; i < list.size(); i++) list.getString(i).ifPresent(items::add);
+        });
+        return SlotWhitelist.fromSerializedRules(groupId, items,
+                tag.getBoolean("AllowManual").orElse(true),
+                tag.getBoolean("AllowShift").orElse(true),
+                tag.getBoolean("AllowHopper").orElse(true),
+                tag.getInt("TargetCount").orElse(0));
+    }
+
+    static CompoundTag writeWhitelistTag(SlotWhitelist wl) {
+        CompoundTag tag = new CompoundTag();
+        tag.putString("GroupId", wl.groupId().toString());
+        net.minecraft.nbt.ListTag items = new net.minecraft.nbt.ListTag();
+        for (String entry : wl.serializedRules()) items.add(net.minecraft.nbt.StringTag.valueOf(entry));
+        tag.put("AllowedItems", items);
+        tag.putBoolean("AllowManual", wl.allowManual());
+        tag.putBoolean("AllowShift", wl.allowShift());
+        tag.putBoolean("AllowHopper", wl.allowHopper());
+        tag.putInt("TargetCount", wl.targetCount());
+        return tag;
     }
 
     // --- WHITELIST DATA ---
@@ -1389,13 +1372,7 @@ public class ChestConfigManager {
 
                 UUID newGroupId = uuidMapping.computeIfAbsent(clipboardItem.groupId(), k -> UUID.randomUUID());
 
-                SlotWhitelist independentCopy = new SlotWhitelist(
-                        newGroupId,
-                        new ArrayList<>(clipboardItem.allowedItems()),
-                        clipboardItem.allowManual(),
-                        clipboardItem.allowShift(),
-                        clipboardItem.allowHopper(),
-                        clipboardItem.targetCount());
+                SlotWhitelist independentCopy = clipboardItem.withGroupId(newGroupId);
                 currentWhitelists.put(entry.getKey(), independentCopy);
             }
         }
