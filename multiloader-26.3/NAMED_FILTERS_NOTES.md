@@ -177,3 +177,16 @@ Build from `multiloader-26.3` with Java 25:
 6. Repeat with matching client/server builds on the standalone WSL 26.3
    server; relog and restart it, and verify a second player's private filters
    and shared containers. Verify legacy type-only filters and empty presets.
+
+## Patch 0028 — release preparation
+
+- User reported patch 0027 working. Earlier patches passed the reported build
+  and tests; individual multiplayer/expanded-container scenarios are not
+  separately recorded for this release. Keep the checklist above for final
+  validation.
+- Bump only the 26.3 module to `2.2.0-fork.1`. Package the original MIT license
+  in the Fabric JAR and update release documentation. No gameplay, matching,
+  serialization, dependencies, or network code changes.
+- Use matching client/server versions; the tagged rule encoding is not
+  understood by older versions. No mixed-version guard is added here.
+- Build and test the final artifact with Java 25 before tagging.

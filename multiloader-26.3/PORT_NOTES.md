@@ -1,4 +1,6 @@
-# Absolute Order fork — Minecraft 26.3 Fabric port candidate
+# Absolute Order fork — Minecraft 26.3 Fabric port (historical notes)
+
+For the current release and upgrade requirements, see [release instructions](../FORK_RELEASE_26_3.md) and [named-filter notes](NAMED_FILTERS_NOTES.md). The following describes the original port candidate, not the current verification status.
 
 This module was copied from the **user-tested Minecraft 26.2 fork** after patches 0001–0016. The 26.2 module is intentionally unchanged. The original public repository snapshot supplied by the user had no 26.3 source module. No claim is made that this has already compiled or been tested against Minecraft 26.3.
 

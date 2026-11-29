@@ -1,29 +1,35 @@
-# Release instructions for the Absolute Order community fork
+# Absolute Order community fork — release 2.2.0-fork.1
 
-**Proposed release:** `2.1.0-fork.1` for **Minecraft 26.3 / Fabric**.
+**Minecraft:** 26.3 / Fabric / Java 25.
+**Artifact:** `AbsoluteOrder-2.2.0-fork.1-fabric-mc26.3.jar`.
+**Mod ID:** `chestseparators` (unchanged).
+**Previous release:** `v2.1.0-fork.1-mc26.3` (commit `43774c905f15e0818b9f4aab89d78f895f0aaaf7`).
+**Feature branch:** `feature/named-item-filters`, patches 0022–0028.
 
-**Artifact filename:** `AbsoluteOrder-2.1.0-fork.1-fabric-mc26.3.jar`.
+## Changes since 2.1.0-fork.1
 
-**Mod ID:** `chestseparators` (unchanged from upstream). Install on both server and clients. Never put both original and forked Absolute Order JARs in a `mods` folder.
+- Import Extracted offers item type only, item type + custom name, and custom name only for named items. Unnamed imports retain their previous behavior.
+- Exact custom-name matching, including capitalization and spaces. Shulker contents and text styling do not affect filter matching; normal stack compatibility still applies.
+- Named rules are stored and synchronized with existing filters, presets and clipboard/history operations. More specific named rules take priority during eligible routing and retained quantities apply per winning rule within each group.
+- Name-aware pickup, refill, manual/Shift-click/hotbar routing, Auto Deposit, Push/Pull and previews, hopper and container handling, including size-aware Ender Chest handling.
+- Intentionally empty inventory/container presets can be saved, named, reapplied and deleted.
+- Shift-Pull bypasses quantity caps but respects active nonmatching filters; Pull no longer targets hidden equipment slots.
+- Existing type-only entries retain their original stored representation. Prior inventory protection and slider features remain.
 
-**Source baseline:** working 26.2 fork after patches 0001–0016, preserved in `multiloader-26.2/`. First Fabric-only 26.3 port candidate in `multiloader-26.3/`. The upstream project remains credited and `LICENSE.txt` is unchanged.
+## Build and verify
 
-Build from `multiloader-26.3` with JDK 25:
+From `multiloader-26.3` with JDK 25:
 
 ```bash
 ./gradlew :common:test :fabric:build --no-daemon
 ```
 
-Check `fabric/build/libs/` for the **non-raw** Fabric 26.3 release JAR. Test on 26.3 client + dedicated server with a 54-slot Ender Chest mod before creating a Git tag or GitHub Release.
+Use the non-raw, non-sources JAR in `fabric/build/libs/`. Check `fabric.mod.json` for the release version and `LICENSE.txt` inside the JAR. Preserve upstream copyright and MIT license. Dependency versions and mod ID are unchanged.
 
-Recommended release tag after verification: `v2.1.0-fork.1-mc26.3`. Release title: `Absolute Order 2.1.0-fork.1 — Fabric 26.3`.
+## Upgrade and compatibility
 
-Recommended changelog:
-- Protect player filters during automatic deposit and pull, with retained item quantities.
-- Consolidate items into filtered main-inventory slots; preserve manually arranged hotbar items.
-- Update manual/Shift-click routing to respect preferred filtered slots.
-- Continuous retained-quantity slider with detents at stack-size marks.
-- Reconcile deposit previews with simulated transfers.
-- Synchronize Ender Chest filters, with size-aware compatibility for expanded inventories.
+Install the same 2.2.0-fork.1 build on the server and every modded client. Remove superseded Absolute Order JARs from the active mods folders. Back up the world, server mod/config files and client filter/preset data before upgrading. Old releases cannot interpret the encoded named rules; do not mix versions or downgrade data containing named rules. There is no automatic protocol negotiation or version enforcement in this release. For rollback restore pre-upgrade saved data as well as the old JAR. Literal anvil names are the supported matching case; translated custom-name components have not been verified.
 
-The 26.3 port is **not compiled or gameplay-verified by the assistant**. Source changes here are only the initial migration; expect to resolve any 26.3-specific Minecraft API or mixin changes surfaced by Gradle/in-game testing.
+The user reported the 0027 implementation working and earlier build/tests passing. The final 0028 version/packaging change requires a fresh Java 25 build; the assistant has not independently compiled or run Minecraft. Confirm the full dedicated-server test checklist in `multiloader-26.3/NAMED_FILTERS_NOTES.md`, including expanded Ender Chests and persistence, before production deployment. Architectury development launch may fail on LWJGL's Java 27 multi-release classes; use the standalone Fabric server instead. Other Minecraft modules and loaders are unchanged.
+
+After verification, merge `feature/named-item-filters` into the fork's main and tag `v2.2.0-fork.1-mc26.3`. Publish the JAR and SHA-256 checksum from the tagged revision. Leave `contrib/inventory-filters-and-fabric-26.3` unchanged so the existing upstream PR remains independent.

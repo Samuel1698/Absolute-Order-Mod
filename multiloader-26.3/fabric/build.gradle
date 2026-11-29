@@ -61,9 +61,11 @@ processResources {
 
 // No-remap era (MC 26.x, unobfuscated): there is no remapJar. Loom processes the base `jar` (classifier
 // 'raw'); shadowJar then unpacks it and bundles the transformed common classes into the publishable jar
-// AbsoluteOrder-2.1.0-fork.1-fabric-mc<version>.jar.
+// AbsoluteOrder-<mod_version>-fabric-mc<minecraft_version>.jar.
 jar {
     archiveClassifier = "raw"
+    // Preserve the upstream MIT copyright and license in the distributed JAR.
+    from(rootProject.file("../LICENSE.txt"))
 }
 
 shadowJar {
