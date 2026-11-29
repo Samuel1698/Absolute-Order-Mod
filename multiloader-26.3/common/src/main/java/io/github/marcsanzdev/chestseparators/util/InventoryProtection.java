@@ -2,14 +2,13 @@ package io.github.marcsanzdev.chestseparators.util;
 
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
 import java.util.Map;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 
 /**
  * Protects item counts assigned to player-inventory filters from automated outbound transfers.
  * Only matching items are protected; a wrong item in a filtered slot can still be deposited.
- * A positive target is shared by all slots of one filter group, per allowed item type.
+ * A positive target is shared by all slots of one filter group, per winning matching rule.
  */
 public final class InventoryProtection {
     private InventoryProtection() {}
@@ -32,17 +31,16 @@ public final class InventoryProtection {
         SlotWhitelist filter = filters.get(slot);
         if (filter == null) return source.getCount();
 
-        String itemId = BuiltInRegistries.ITEM.getKey(source.getItem()).toString();
-        if (!filter.allowedItems().contains(itemId)) return source.getCount();
+        var rule = ItemStackFilterMatcher.matchedRule(filter, source);
+        if (rule == null) return source.getCount();
         if (filter.targetCount() <= 0) return 0;
 
         int earlier = 0;
         for (int i = 0; i < slot; i++) {
             SlotWhitelist previous = filters.get(i);
-            if (previous == null || !filter.groupId().equals(previous.groupId())
-                    || !previous.allowedItems().contains(itemId)) continue;
+            if (previous == null || !java.util.Objects.equals(filter.groupId(), previous.groupId())) continue;
             ItemStack existing = get.apply(i);
-            if (!existing.isEmpty() && BuiltInRegistries.ITEM.getKey(existing.getItem()).toString().equals(itemId)) {
+            if (rule.equals(ItemStackFilterMatcher.matchedRule(previous, existing))) {
                 earlier += existing.getCount();
             }
         }

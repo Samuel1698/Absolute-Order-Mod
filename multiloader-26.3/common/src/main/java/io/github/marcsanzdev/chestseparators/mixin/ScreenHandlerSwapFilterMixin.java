@@ -2,10 +2,10 @@ package io.github.marcsanzdev.chestseparators.mixin;
 
 import io.github.marcsanzdev.chestseparators.ChestSeparatorsState;
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
+import io.github.marcsanzdev.chestseparators.util.ItemStackFilterMatcher;
 import io.github.marcsanzdev.chestseparators.util.FilterPriority;
 import java.util.Map;
 import net.minecraft.core.NonNullList;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -53,8 +53,7 @@ public abstract class ScreenHandlerSwapFilterMixin {
         // Can sourceItem enter the swap-target slot?
         SlotWhitelist wlTarget = filters.get(targetRawIndex);
         if (wlTarget != null && wlTarget.allowShift() && !sourceItem.isEmpty()) {
-            String id = BuiltInRegistries.ITEM.getKey(sourceItem.getItem()).toString();
-            if (!wlTarget.allowedItems().contains(id)) {
+            if (!ItemStackFilterMatcher.matches(wlTarget, sourceItem)) {
                 ci.cancel();
                 return;
             }
@@ -64,8 +63,7 @@ public abstract class ScreenHandlerSwapFilterMixin {
         if (sourceSlot.container instanceof Inventory) {
             SlotWhitelist wlSource = filters.get(sourceSlot.getContainerSlot());
             if (wlSource != null && wlSource.allowShift() && !targetItem.isEmpty()) {
-                String id = BuiltInRegistries.ITEM.getKey(targetItem.getItem()).toString();
-                if (!wlSource.allowedItems().contains(id)) {
+                if (!ItemStackFilterMatcher.matches(wlSource, targetItem)) {
                     // Only number-key swaps from a filtered MAIN slot get this fallback.
                     // Offhand/armor/hotbar swaps and swaps without free space keep their old behavior.
                     if (button >= 0 && button <= 8 && sourceSlot.getContainerSlot() >= 9
@@ -97,7 +95,7 @@ public abstract class ScreenHandlerSwapFilterMixin {
 
         // Prefer an empty slot that is dedicated to the displaced item. If none exists,
         // use an unfiltered empty MAIN slot. Never pollute a slot reserved for another item.
-        String displacedId = BuiltInRegistries.ITEM.getKey(displaced.getItem()).toString();
+
         int sourceRawIndex = sourceSlot.getContainerSlot();
         Slot destination = null;
         int bestPreference = Integer.MAX_VALUE;
@@ -114,8 +112,8 @@ public abstract class ScreenHandlerSwapFilterMixin {
                 if (destination == null) destination = candidate;
                 continue;
             }
-            if (!candidateFilter.allowedItems().contains(displacedId)) continue;
-            int preference = FilterPriority.slotPreference(filters, raw, displacedId);
+            if (!ItemStackFilterMatcher.matches(candidateFilter, displaced)) continue;
+            int preference = FilterPriority.slotPreference(filters, raw, displaced);
             if (bestPreference == Integer.MAX_VALUE || preference < bestPreference) {
                 bestPreference = preference;
                 destination = candidate;

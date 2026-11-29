@@ -1,6 +1,7 @@
 package io.github.marcsanzdev.chestseparators.util;
 
 import io.github.marcsanzdev.chestseparators.data.ItemMatchRule;
+import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
 import java.util.List;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -23,6 +24,21 @@ public final class ItemStackFilterMatcher {
     public static boolean matches(ItemMatchRule rule, ItemStack stack) {
         if (stack.isEmpty()) return false;
         return rule.matches(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), customName(stack));
+    }
+
+    public static ItemMatchRule matchedRule(SlotWhitelist filter, ItemStack stack) {
+        if (filter == null) return null;
+        int rank = bestMatchIndex(filter.matchingRules(), stack);
+        return rank < 0 ? null : filter.matchingRules().get(rank);
+    }
+
+    public static int specificity(SlotWhitelist filter, ItemStack stack) {
+        var rule = matchedRule(filter, stack);
+        return rule == null ? -1 : rule.mode().specificity();
+    }
+
+    public static boolean matches(SlotWhitelist filter, ItemStack stack) {
+        return matchedRule(filter, stack) != null;
     }
 
     public static int bestMatchIndex(List<ItemMatchRule> rules, ItemStack stack) {

@@ -2,9 +2,9 @@ package io.github.marcsanzdev.chestseparators.mixin;
 
 import io.github.marcsanzdev.chestseparators.ChestSeparatorsState;
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
+import io.github.marcsanzdev.chestseparators.util.ItemStackFilterMatcher;
 import java.util.Map;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -50,8 +50,7 @@ public abstract class ArmorEquipFilterMixin {
         SlotWhitelist wl = filters.get(rawIndex);
         if (wl == null || !wl.allowShift()) return;
 
-        String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-        if (!wl.allowedItems().contains(itemId)) {
+        if (!ItemStackFilterMatcher.matches(wl, stack)) {
             ci.cancel();
             player.containerMenu.sendAllDataToRemote();
         }

@@ -2,11 +2,11 @@ package io.github.marcsanzdev.chestseparators.mixin;
 
 import io.github.marcsanzdev.chestseparators.access.IWhitelistProvider;
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
+import io.github.marcsanzdev.chestseparators.util.ItemStackFilterMatcher;
 import io.github.marcsanzdev.chestseparators.util.ClickTracker;
 import io.github.marcsanzdev.chestseparators.util.FilterPriority;
 import java.util.Map;
 import net.minecraft.core.NonNullList;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
@@ -49,9 +49,7 @@ public abstract class ScreenHandlerWhitelistMixin {
 
                 // Shift rule ON: enforce the item filter. Shift rule OFF: treat as vanilla.
                 if (whitelist.allowShift()) {
-                    String incomingItemId =
-                            BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-                    if (!whitelist.allowedItems().contains(incomingItemId)) {
+                    if (!ItemStackFilterMatcher.matches(whitelist, stack)) {
                         return false;
                     }
                 }

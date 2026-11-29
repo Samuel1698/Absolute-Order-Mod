@@ -94,3 +94,32 @@ Build from `multiloader-26.3` with Java 25:
   generic entries, cancellation and reserved entry recognition. Minecraft
   Java 25 compile and UI testing must still be run by the user. Do not deploy
   this intermediate build to production.
+
+## Patch 0026 — name-aware inventory routing and retention
+
+- `ItemStackFilterMatcher` resolves a stack to its single most specific rule;
+  all shared slot validation, shift-click, pickup empty-slot selection, armor,
+  offhand and hotbar swap fallback checks now use actual stacks.
+- `InventorySlotRefill` processes type + name, name-only, then type-only
+  matches. Within each specificity, partial homes precede empty homes and
+  existing slot/list order remains stable. It only draws from unfiltered main
+  inventory slots. It still requires vanilla component equality for merging.
+  Previously filled generic filtered slots are not drained to refill a named
+  slot; priority applies to eligible placement/refill sources.
+- `InventoryProtection` retains quantities independently for the winning rule
+  in the group, including cross-type name-only matches. `Keep: All` still
+  protects matching filtered stacks. No slider or quantity save changes.
+- `FilterPriority` has a stack-aware overload with specificity before existing
+  group order; shared shift-click and hopper preference helpers use it. The
+  old String overload remains solely for the not-yet-migrated hotkey paths.
+- Draft save protection remains active. `ModNetworking`, the actual open-
+  container Push/Pull and sorting/preview paths in `ChestSeparatorsEditor`,
+  and the hopper eligibility check still require migration. Some vanilla
+  merging paths (e.g. ground pickup into an existing stack) may precede empty
+  slot selection; test the real routing after the remaining migration.
+  Do not create named rules manually or deploy this intermediate build.
+- Validation: 35 assertions in an isolated Java 21 harness compiling the real
+  matcher, refill, protection, transfer policy and priority helpers against
+  lightweight Minecraft/whitelist stand-ins passed. This is not a full
+  Minecraft API compile, mixin application test, or gameplay test. Run the
+  usual Java 25 Gradle tests/build and regression-test ordinary filters.

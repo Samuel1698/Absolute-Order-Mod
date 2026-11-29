@@ -2,12 +2,12 @@ package io.github.marcsanzdev.chestseparators.mixin;
 
 import io.github.marcsanzdev.chestseparators.ChestSeparatorsState;
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
+import io.github.marcsanzdev.chestseparators.util.ItemStackFilterMatcher;
 import io.github.marcsanzdev.chestseparators.util.FilterPriority;
 import io.github.marcsanzdev.chestseparators.util.InventoryPickupContext;
 import io.github.marcsanzdev.chestseparators.util.InventorySlotRefill;
 import java.util.Map;
 import net.minecraft.core.NonNullList;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -64,7 +64,6 @@ public abstract class PlayerInventoryFilterMixin {
         Map<Integer, SlotWhitelist> filters = ChestSeparatorsState.INVENTORY_FILTERS.get(player.getUUID());
         if (filters == null || filters.isEmpty()) return;
 
-        String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         NonNullList<ItemStack> main = getNonEquipmentItems();
 
         // Prefer an empty slot whose filter matches this item, ranked by the filter's own order (same
@@ -74,8 +73,8 @@ public abstract class PlayerInventoryFilterMixin {
         for (int i = 0; i < main.size(); i++) {
             if (!main.get(i).isEmpty()) continue;
             SlotWhitelist wl = filters.get(i);
-            if (wl == null || !isSlotActive(wl) || !wl.allowedItems().contains(itemId)) continue;
-            int preference = FilterPriority.slotPreference(filters, i, itemId);
+            if (wl == null || !isSlotActive(wl) || !ItemStackFilterMatcher.matches(wl, stack)) continue;
+            int preference = FilterPriority.slotPreference(filters, i, stack);
             if (preference < bestPreference) {
                 bestPreference = preference;
                 bestSlot = i;
@@ -89,7 +88,7 @@ public abstract class PlayerInventoryFilterMixin {
         for (int i = 0; i < main.size(); i++) {
             if (!main.get(i).isEmpty()) continue;
             SlotWhitelist wl = filters.get(i);
-            boolean reservedForOther = wl != null && isSlotActive(wl) && !wl.allowedItems().contains(itemId);
+            boolean reservedForOther = wl != null && isSlotActive(wl) && !ItemStackFilterMatcher.matches(wl, stack);
             if (!reservedForOther) {
                 cir.setReturnValue(i);
                 return;

@@ -2,12 +2,12 @@ package io.github.marcsanzdev.chestseparators.mixin;
 
 import io.github.marcsanzdev.chestseparators.ChestSeparatorsState;
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
+import io.github.marcsanzdev.chestseparators.util.ItemStackFilterMatcher;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.player.Inventory;
 import io.github.marcsanzdev.chestseparators.util.InventorySlotRefill;
@@ -59,10 +59,10 @@ public abstract class PlayerScreenHandlerFallbackMixin {
         }
         if (filters.containsKey(raw)) return;
         ItemStack source = sourceSlot.getItem();
-        String id = BuiltInRegistries.ITEM.getKey(source.getItem()).toString();
+
         boolean dedicated = filters.entrySet().stream().anyMatch(e ->
                 e.getKey() >= 9 && e.getKey() < Inventory.INVENTORY_SIZE
-                        && e.getValue().allowedItems().contains(id));
+                        && ItemStackFilterMatcher.matches(e.getValue(), source));
         if (!dedicated) return;
 
         ItemStack original = source.copy();
@@ -89,7 +89,6 @@ public abstract class PlayerScreenHandlerFallbackMixin {
             Player player, AbstractContainerMenu menu, Slot sourceSlot,
             Map<Integer, SlotWhitelist> filters, CallbackInfoReturnable<ItemStack> cir) {
         ItemStack stack = sourceSlot.getItem();
-        String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
 
         List<Integer> homeSlots = new ArrayList<>();
         for (int menuIndex = 0; menuIndex < menu.slots.size(); menuIndex++) {
@@ -98,29 +97,32 @@ public abstract class PlayerScreenHandlerFallbackMixin {
             int rawTarget = candidate.getContainerSlot();
             if (rawTarget < 9 || rawTarget >= Inventory.INVENTORY_SIZE) continue;
             SlotWhitelist filter = filters.get(rawTarget);
-            if (filter != null && filter.allowedItems().contains(itemId)) homeSlots.add(menuIndex);
+            if (filter != null && ItemStackFilterMatcher.matches(filter, stack)) homeSlots.add(menuIndex);
         }
         if (homeSlots.isEmpty()) return;
         // Stable filter priority and raw-slot ordering; existing matching stacks are filled first.
         homeSlots.sort(Comparator.comparingInt((Integer i) ->
                 io.github.marcsanzdev.chestseparators.util.FilterPriority.slotPreference(
-                        filters, menu.slots.get(i).getContainerSlot(), itemId))
+                        filters, menu.slots.get(i).getContainerSlot(), stack))
                 .thenComparingInt(i -> menu.slots.get(i).getContainerSlot()));
         AbstractContainerMenuAccessor mover = (AbstractContainerMenuAccessor) (Object) this;
         ItemStack original = stack.copy();
         boolean moved = false;
-        for (int pass = 0; pass < 2 && !stack.isEmpty(); pass++) {
-            for (int index : homeSlots) {
-                if (stack.isEmpty()) break;
-                Slot home = menu.slots.get(index);
-                ItemStack existing = home.getItem();
-                if (pass == 0) {
-                    if (existing.isEmpty() || !ItemStack.isSameItemSameComponents(existing, stack)) continue;
-                    if (existing.getCount() >= Math.min(existing.getMaxStackSize(), home.getMaxStackSize(stack))) continue;
-                } else if (!existing.isEmpty()) {
-                    continue;
+        for (int specificity = 2; specificity >= 0 && !stack.isEmpty(); specificity--) {
+            for (int pass = 0; pass < 2 && !stack.isEmpty(); pass++) {
+                for (int index : homeSlots) {
+                    if (stack.isEmpty()) break;
+                    Slot home = menu.slots.get(index);
+                    if (ItemStackFilterMatcher.specificity(filters.get(home.getContainerSlot()), stack) != specificity) continue;
+                    ItemStack existing = home.getItem();
+                    if (pass == 0) {
+                        if (existing.isEmpty() || !ItemStack.isSameItemSameComponents(existing, stack)) continue;
+                        if (existing.getCount() >= Math.min(existing.getMaxStackSize(), home.getMaxStackSize(stack))) continue;
+                    } else if (!existing.isEmpty()) {
+                        continue;
+                    }
+                    moved |= mover.chestseparators$moveItemStackTo(stack, index, index + 1, false);
                 }
-                moved |= mover.chestseparators$moveItemStackTo(stack, index, index + 1, false);
             }
         }
         if (!moved) return;
@@ -158,8 +160,8 @@ public abstract class PlayerScreenHandlerFallbackMixin {
         if (filters == null) return;
         SlotWhitelist wl = filters.get(rawIndex);
         if (wl == null || !wl.allowShift()) return;
-        String itemId = BuiltInRegistries.ITEM.getKey(slotStack.getItem()).toString();
-        if (wl.allowedItems().contains(itemId)) return;
+
+        if (ItemStackFilterMatcher.matches(wl, slotStack)) return;
 
         ItemStack copy = slotStack.copy();
         boolean fromHotbar = slotIndex >= 36 && slotIndex < 45;

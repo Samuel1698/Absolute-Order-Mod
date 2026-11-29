@@ -2,9 +2,9 @@ package io.github.marcsanzdev.chestseparators.mixin;
 
 import io.github.marcsanzdev.chestseparators.ChestSeparatorsState;
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
+import io.github.marcsanzdev.chestseparators.util.ItemStackFilterMatcher;
 import io.github.marcsanzdev.chestseparators.util.ClickTracker;
 import java.util.Map;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
@@ -36,8 +36,7 @@ public abstract class ArmorSlotFilterMixin {
         SlotWhitelist wl = whitelists.get(slotIndex);
         if (wl == null) return;
 
-        String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-        boolean isAllowedItem = wl.allowedItems().contains(itemId);
+        boolean isAllowedItem = ItemStackFilterMatcher.matches(wl, stack);
         boolean isShift = ClickTracker.IS_SHIFT_CLICK.get();
 
         if (isShift) {

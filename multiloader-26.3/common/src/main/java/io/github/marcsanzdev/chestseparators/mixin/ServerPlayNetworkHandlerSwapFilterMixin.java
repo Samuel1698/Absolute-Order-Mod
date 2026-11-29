@@ -2,8 +2,8 @@ package io.github.marcsanzdev.chestseparators.mixin;
 
 import io.github.marcsanzdev.chestseparators.ChestSeparatorsState;
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
+import io.github.marcsanzdev.chestseparators.util.ItemStackFilterMatcher;
 import java.util.Map;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -42,8 +42,7 @@ public abstract class ServerPlayNetworkHandlerSwapFilterMixin {
         // Offhand filter (raw index 40): does the main-hand item pass the Shift rule?
         SlotWhitelist offhandFilter = filters.get(40);
         if (offhandFilter != null && offhandFilter.allowShift() && !mainHandItem.isEmpty()) {
-            String id = BuiltInRegistries.ITEM.getKey(mainHandItem.getItem()).toString();
-            if (!offhandFilter.allowedItems().contains(id)) {
+            if (!ItemStackFilterMatcher.matches(offhandFilter, mainHandItem)) {
                 ci.cancel();
                 player.containerMenu.sendAllDataToRemote();
                 return;
@@ -53,8 +52,7 @@ public abstract class ServerPlayNetworkHandlerSwapFilterMixin {
         // Selected hotbar slot filter: does the offhand item pass the Shift rule?
         SlotWhitelist hotbarFilter = filters.get(hotbarIndex);
         if (hotbarFilter != null && hotbarFilter.allowShift() && !offhandItem.isEmpty()) {
-            String id = BuiltInRegistries.ITEM.getKey(offhandItem.getItem()).toString();
-            if (!hotbarFilter.allowedItems().contains(id)) {
+            if (!ItemStackFilterMatcher.matches(hotbarFilter, offhandItem)) {
                 ci.cancel();
                 player.containerMenu.sendAllDataToRemote();
             }
