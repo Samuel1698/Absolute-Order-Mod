@@ -81,7 +81,7 @@ public class ModClientNetworking {
                     context.queue(() -> {
                         var client = net.minecraft.client.Minecraft.getInstance();
                         ChestSeparatorsEditor editor = ChestSeparatorsEditor.getInstance();
-                        if (editor != null && client.player != null && client.screen == editor.screen
+                        if (editor != null && client.player != null && client.gui.screen() == editor.screen
                                 && client.player.containerMenu == editor.accessor.getHandler()
                                 && editor.session.isShulkerBox
                                 && editor.accessor.getHandler().containerId == payload.menuId()) {
