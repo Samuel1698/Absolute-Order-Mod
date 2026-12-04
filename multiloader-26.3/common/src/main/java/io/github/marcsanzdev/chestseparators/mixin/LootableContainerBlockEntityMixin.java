@@ -67,10 +67,17 @@ public abstract class LootableContainerBlockEntityMixin extends BlockEntity impl
                 && this.getLevel() != null
                 && !this.getLevel().isClientSide()
                 && player instanceof ServerPlayer serverPlayer) {
-            if ((Object) this instanceof IShulkerUUIDProvider shulker
-                    && NetworkManager.canPlayerReceive(serverPlayer, ShulkerEditorIdentityPayload.TYPE)) {
-                NetworkManager.sendToPlayer(serverPlayer,
-                        new ShulkerEditorIdentityPayload(syncId, shulker.getShulkerEditorKey()));
+            if ((Object) this instanceof IShulkerUUIDProvider shulker) {
+                if (NetworkManager.canPlayerReceive(serverPlayer,
+                        io.github.marcsanzdev.chestseparators.network.ShulkerLayoutStatePayload.TYPE)) {
+                    NetworkManager.sendToPlayer(serverPlayer,
+                            new io.github.marcsanzdev.chestseparators.network.ShulkerLayoutStatePayload(
+                                    syncId, shulker.getShulkerEditorKey(), shulker.getShulkerUUID() != null,
+                                    shulker.getShulkerLayout()));
+                } else if (NetworkManager.canPlayerReceive(serverPlayer, ShulkerEditorIdentityPayload.TYPE)) {
+                    NetworkManager.sendToPlayer(serverPlayer,
+                            new ShulkerEditorIdentityPayload(syncId, shulker.getShulkerEditorKey()));
+                }
             }
             if (NetworkManager.canPlayerReceive(serverPlayer, WhitelistS2CPayload.TYPE)) {
                 NetworkManager.sendToPlayer(

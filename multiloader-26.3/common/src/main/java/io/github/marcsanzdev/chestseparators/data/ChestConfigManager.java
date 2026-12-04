@@ -638,6 +638,16 @@ public class ChestConfigManager {
         currentWhitelists.putAll(data.filters);
     }
 
+    public void loadPortableShulkerLayout(PortableShulkerLayout layout) {
+        clearCurrentConfig();
+        currentChestConfig.putAll(layout.toVisual());
+        bumpPaintSequenceToMax();
+    }
+
+    public PortableShulkerLayout portableShulkerLayout() {
+        return PortableShulkerLayout.fromVisual(chestOnlyVisual()).normalized();
+    }
+
     public void loadShulkerConfig(UUID uuid) {
         clearCurrentConfig();
         // Preserve the server-authoritative whitelist; only update visual config from local storage.

@@ -43,6 +43,9 @@ public abstract class BlockEntityComponentMixin {
         if ((Object) this instanceof IWhitelistProvider whitelistProvider) {
             Map<Integer, SlotWhitelist> map = whitelistProvider.getWhitelists();
             if (map != null && !map.isEmpty()) {
+                if ((Object) this instanceof IShulkerUUIDProvider shulker && shulker.getShulkerUUID() == null) {
+                    map = io.github.marcsanzdev.chestseparators.data.ShulkerFilterNormalization.normalize(map);
+                }
                 builder.set(ChestSeparatorsComponents.SLOT_WHITELISTS.get(), map);
             }
         }
@@ -65,6 +68,9 @@ public abstract class BlockEntityComponentMixin {
         if ((Object) this instanceof IWhitelistProvider whitelistProvider) {
             Map<Integer, SlotWhitelist> map = components.get(ChestSeparatorsComponents.SLOT_WHITELISTS.get());
             if (map != null && !map.isEmpty()) {
+                if ((Object) this instanceof IShulkerUUIDProvider shulker && shulker.getShulkerUUID() == null) {
+                    map = io.github.marcsanzdev.chestseparators.data.ShulkerFilterNormalization.freshForPlacement(map);
+                }
                 whitelistProvider.setWhitelists(map);
             }
         }

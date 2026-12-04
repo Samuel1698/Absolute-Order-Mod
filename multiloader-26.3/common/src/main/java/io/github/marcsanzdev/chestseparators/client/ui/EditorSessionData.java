@@ -161,6 +161,11 @@ public class EditorSessionData {
     public UUID currentEntityUUID;
     public boolean isShulkerBox = false;
     public UUID currentShulkerUUID;
+    public int shulkerMenuId = -1;
+    public boolean shulkerStateReady;
+    public boolean portableShulker;
+    public io.github.marcsanzdev.chestseparators.data.PortableShulkerLayout lastPortableLayout =
+            io.github.marcsanzdev.chestseparators.data.PortableShulkerLayout.EMPTY;
     public Component statusMessage = null;
     public long statusMessageTime = 0;
 

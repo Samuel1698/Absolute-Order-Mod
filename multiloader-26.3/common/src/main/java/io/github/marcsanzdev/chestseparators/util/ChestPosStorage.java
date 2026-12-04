@@ -38,6 +38,14 @@ public class ChestPosStorage {
     public static UUID lastOpenedShulkerUUID = null;
 
     // New protocol: scope the handoff to the exact menu, not the last clicked block.
+    public static io.github.marcsanzdev.chestseparators.network.ShulkerLayoutStatePayload pendingShulkerLayout;
+
+    public static io.github.marcsanzdev.chestseparators.network.ShulkerLayoutStatePayload consumeShulkerLayout(int menuId) {
+        var state = pendingShulkerLayout;
+        pendingShulkerLayout = null;
+        return state != null && state.menuId() == menuId ? state : null;
+    }
+
     public static int pendingShulkerMenuId = -1;
     public static UUID pendingShulkerEditorKey;
 

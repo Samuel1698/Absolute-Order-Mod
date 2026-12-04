@@ -87,6 +87,28 @@ public final class ModNetworking {
                     });
                 });
 
+        // Save only a layout belonging to the exact, still-valid open physical shulker.
+        NetworkManager.registerReceiver(NetworkManager.Side.C2S,
+                ShulkerLayoutSavePayload.TYPE, ShulkerLayoutSavePayload.CODEC, (payload, context) -> {
+                    context.queue(() -> {
+                        if (!(context.getPlayer() instanceof ServerPlayer player)) return;
+                        var menu = player.containerMenu;
+                        if (menu == null || menu == player.inventoryMenu || menu.containerId != payload.menuId()
+                                || !menu.stillValid(player)) return;
+                        for (var slot : menu.slots) {
+                            if (slot.container instanceof net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity box
+                                    && (Object) box instanceof IShulkerUUIDProvider shulker
+                                    && player.level().getBlockEntity(box.getBlockPos()) == box
+                                    && shulker.getShulkerUUID() == null
+                                    && shulker.getShulkerEditorKey().equals(payload.editorKey())) {
+                                if (payload.layout().slots().keySet().stream().anyMatch(i -> i >= box.getContainerSize())) return;
+                                shulker.setShulkerLayout(payload.layout().normalized());
+                                break;
+                            }
+                        }
+                    });
+                });
+
         // Fills the player's inventory from the container they currently have open.
         NetworkManager.registerReceiver(
                 NetworkManager.Side.C2S, FillFromChestPayload.TYPE, FillFromChestPayload.CODEC, (payload, context) -> {
@@ -336,6 +358,7 @@ public final class ModNetworking {
         if (Platform.getEnvironment() == Env.SERVER) {
             NetworkManager.registerS2CPayloadType(ShulkerUUIDPayload.TYPE, ShulkerUUIDPayload.CODEC);
             NetworkManager.registerS2CPayloadType(ShulkerEditorIdentityPayload.TYPE, ShulkerEditorIdentityPayload.CODEC);
+            NetworkManager.registerS2CPayloadType(ShulkerLayoutStatePayload.TYPE, ShulkerLayoutStatePayload.CODEC);
             NetworkManager.registerS2CPayloadType(EditorLockResponsePayload.TYPE, EditorLockResponsePayload.CODEC);
             NetworkManager.registerS2CPayloadType(AutoDepositResultPayload.TYPE, AutoDepositResultPayload.CODEC);
             NetworkManager.registerS2CPayloadType(WhitelistS2CPayload.TYPE, WhitelistS2CPayload.CODEC);

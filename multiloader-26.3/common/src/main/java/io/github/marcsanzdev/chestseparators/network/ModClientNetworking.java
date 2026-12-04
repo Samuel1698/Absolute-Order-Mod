@@ -76,6 +76,22 @@ public class ModClientNetworking {
                     });
                 });
 
+        NetworkManager.registerReceiver(NetworkManager.Side.S2C,
+                ShulkerLayoutStatePayload.TYPE, ShulkerLayoutStatePayload.CODEC, (payload, context) -> {
+                    context.queue(() -> {
+                        var client = net.minecraft.client.Minecraft.getInstance();
+                        ChestSeparatorsEditor editor = ChestSeparatorsEditor.getInstance();
+                        if (editor != null && client.player != null && client.screen == editor.screen
+                                && client.player.containerMenu == editor.accessor.getHandler()
+                                && editor.session.isShulkerBox
+                                && editor.accessor.getHandler().containerId == payload.menuId()) {
+                            editor.receiveShulkerState(payload);
+                        } else {
+                            ChestPosStorage.pendingShulkerLayout = payload;
+                        }
+                    });
+                });
+
         // Receives the server's response to an editor lock request.
         // On success, transitions the editor to VIEW_GROUPS mode.
         // On failure, shows an error status message and plays a rejection sound.

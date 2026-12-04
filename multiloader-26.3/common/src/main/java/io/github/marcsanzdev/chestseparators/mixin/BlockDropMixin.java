@@ -79,7 +79,12 @@ public abstract class BlockDropMixin {
                     if (!isStandardChest) {
                         Map<Integer, SlotWhitelist> whitelists = provider.getWhitelists();
                         if (whitelists != null && !whitelists.isEmpty()) {
-                            drop.set(ChestSeparatorsComponents.SLOT_WHITELISTS.get(), new HashMap<>(whitelists));
+                            if (blockEntity instanceof IShulkerUUIDProvider shulker && shulker.getShulkerUUID() == null) {
+                                whitelists = io.github.marcsanzdev.chestseparators.data.ShulkerFilterNormalization.normalize(whitelists);
+                            } else {
+                                whitelists = new HashMap<>(whitelists);
+                            }
+                            drop.set(ChestSeparatorsComponents.SLOT_WHITELISTS.get(), whitelists);
                         }
                     }
                 }

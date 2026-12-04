@@ -34,6 +34,31 @@ public record PortableShulkerLayout(Map<Integer, List<Integer>> slots) {
         return new PortableShulkerLayout(values);
     }
 
+    /** Canonicalize only paint-order differences that do not affect rendered corners.
+     * The renderer compares horizontal and vertical edges within the same slot; ties favor horizontal.
+     * Retain the winner of each differently colored, occupied corner, not the global paint history.
+     */
+    public PortableShulkerLayout normalized() {
+        Map<Integer, int[]> visual = toVisual();
+        for (int[] c : visual.values()) {
+            int[] ranks = new int[4];
+            // The constraints form a DAG (the original sequence, with horizontal winning ties).
+            // Four relaxation passes suffice for four edges. Same-color corners need no constraint.
+            for (int pass = 0; pass < 4; pass++) {
+                for (int h = 0; h < 2; h++) {
+                    for (int v = 2; v < 4; v++) {
+                        if (c[h] == 0 || c[v] == 0 || c[h] == c[v]) continue;
+                        int winner = c[5 + h] >= c[5 + v] ? h : v;
+                        int loser = winner == h ? v : h;
+                        ranks[winner] = Math.max(ranks[winner], ranks[loser] + 1);
+                    }
+                }
+            }
+            System.arraycopy(ranks, 0, c, 5, 4);
+        }
+        return fromVisual(visual);
+    }
+
     /** Each editor gets its own mutable arrays; changing one never modifies a stored component. */
     public Map<Integer, int[]> toVisual() {
         Map<Integer, int[]> copy = new HashMap<>();
