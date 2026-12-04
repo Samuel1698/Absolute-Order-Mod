@@ -5,6 +5,8 @@ import dev.architectury.registry.registries.DeferredRegister;
 import dev.architectury.registry.registries.RegistrySupplier;
 import io.github.marcsanzdev.chestseparators.AbsoluteOrder;
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
+import io.github.marcsanzdev.chestseparators.data.PortableShulkerLayout;
+import io.github.marcsanzdev.chestseparators.data.PortableShulkerLayoutCodec;
 import java.util.Map;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
@@ -24,6 +26,11 @@ public final class ChestSeparatorsComponents {
     public static final RegistrySupplier<DataComponentType<String>> SHULKER_UUID = COMPONENTS.register(
             "shulker_uuid",
             () -> DataComponentType.<String>builder().persistent(Codec.STRING).build());
+
+    // Immutable visual layout carried by an item, independent of legacy client-local UUID files.
+    public static final RegistrySupplier<DataComponentType<PortableShulkerLayout>> SHULKER_LAYOUT = COMPONENTS.register(
+            "shulker_layout",
+            () -> DataComponentType.<PortableShulkerLayout>builder().persistent(PortableShulkerLayoutCodec.CODEC).build());
 
     // Component mapping slot indices to their whitelist configurations. Persisted natively so the game
     // preserves the filters when containers are broken or moved.

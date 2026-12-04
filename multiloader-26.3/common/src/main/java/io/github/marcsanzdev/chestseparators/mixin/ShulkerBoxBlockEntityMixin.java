@@ -5,6 +5,8 @@ import io.github.marcsanzdev.chestseparators.access.IShulkerUUIDProvider;
 import io.github.marcsanzdev.chestseparators.network.ShulkerUUIDPayload;
 import io.github.marcsanzdev.chestseparators.network.ShulkerEditorIdentityPayload;
 import io.github.marcsanzdev.chestseparators.data.ShulkerIdentity;
+import io.github.marcsanzdev.chestseparators.data.PortableShulkerLayout;
+import io.github.marcsanzdev.chestseparators.data.PortableShulkerLayoutCodec;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
@@ -27,6 +29,20 @@ public abstract class ShulkerBoxBlockEntityMixin extends BlockEntity implements 
 
     @Unique
     private final ShulkerIdentity chestSeparatorsIdentity = new ShulkerIdentity();
+
+    @Unique
+    private PortableShulkerLayout chestSeparatorsLayout = PortableShulkerLayout.EMPTY;
+
+    @Override
+    public PortableShulkerLayout getShulkerLayout() {
+        return this.chestSeparatorsLayout;
+    }
+
+    @Override
+    public void setShulkerLayout(PortableShulkerLayout layout) {
+        this.chestSeparatorsLayout = java.util.Objects.requireNonNull(layout);
+        this.setChanged();
+    }
 
     public ShulkerBoxBlockEntityMixin(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -70,6 +86,8 @@ public abstract class ShulkerBoxBlockEntityMixin extends BlockEntity implements 
     @Inject(method = "loadAdditional", at = @At("TAIL"))
     protected void onLoadAdditional(ValueInput view, CallbackInfo ci) {
         this.chestSeparatorsIdentity.restore(null);
+        this.chestSeparatorsLayout = view.read("ChestSeparatorsLayout", PortableShulkerLayoutCodec.CODEC)
+                .orElse(PortableShulkerLayout.EMPTY);
         view.getString("ChestSeparatorsUUID").ifPresent(uuidString -> {
             if (!uuidString.isEmpty()) {
                 try {
@@ -84,5 +102,8 @@ public abstract class ShulkerBoxBlockEntityMixin extends BlockEntity implements 
     protected void onSaveAdditional(ValueOutput view, CallbackInfo ci) {
         UUID uuid = this.getShulkerUUID();
         if (uuid != null) view.putString("ChestSeparatorsUUID", uuid.toString());
+        if (!this.chestSeparatorsLayout.isEmpty()) {
+            view.store("ChestSeparatorsLayout", PortableShulkerLayoutCodec.CODEC, this.chestSeparatorsLayout);
+        }
     }
 }

@@ -65,6 +65,10 @@ public abstract class BlockDropMixin {
                 if (blockEntity instanceof IShulkerUUIDProvider provider) {
                     UUID uuid = provider.getShulkerUUID();
                     if (uuid != null) drop.set(ChestSeparatorsComponents.SHULKER_UUID.get(), uuid.toString());
+                    var layout = provider.getShulkerLayout();
+                    if (!layout.isEmpty() && drop.getItem() == blockEntity.getBlockState().getBlock().asItem()) {
+                        drop.set(ChestSeparatorsComponents.SHULKER_LAYOUT.get(), layout);
+                    }
                 }
 
                 if (blockEntity instanceof IWhitelistProvider provider) {

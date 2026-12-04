@@ -20,3 +20,13 @@ Baseline: Minecraft 26.3 Fabric, Absolute Order fork 2.2.0-fork.1 (patches 0001â
 ## Verification
 
 The pure Java identity lifecycle can be checked independently of Minecraft. JUnit tests exercise temporary keys, promotion, legacy restore, independence, and stale key rejection. Full Gradle compilation and gameplay have not been verified in this environment. Do not deploy before testing both sides and backing up world and client-local layouts.
+
+# Patch 0030 â€” Portable visual layout storage foundation
+
+- New `chestseparators:shulker_layout` component stores the nine visual channels for each decorated slot in an immutable value object. The same codec stores the layout on placed shulker block entities. Empty layouts are omitted on export. The component follows normal placement, drop and creative preservation paths; duplicated NBT is removed when the item is created from the block.
+- No change to max stack size, item contents, filter group IDs, legacy UUIDs, or client-local editing. The existing editor **does not read or write the portable component yet**. This is a storage checkpoint, not the completed portable-layout feature. Do not edit a command-generated portable test box until the editor migration is implemented.
+- Layout values compare by content, not identity. The model takes defensive copies; mutable editor arrays are independent. Paint sequence normalization is intentionally deferred because relative paint order affects rendering. The serialization safety bound of 4096 slots is not an inventory capacity setting. Actual valid slot indices must be checked when the editor/network integration is added.
+- New component registration requires updated clients and servers. No automatic migration or removal of legacy UUIDs is attempted. Legacy local visual files may differ across players and must be preserved before any migration.
+- Manual storage test (disposable world, Survival to verify normal drops): `/give @s minecraft:shulker_box[minecraft:max_stack_size=64,chestseparators:shulker_layout={"0":[-65536,0,0,0,0,1,0,0,0]}] 2`. Place one box, save/reopen world, break it, inspect `SelectedItem`, and compare with the remaining box. Repeat with a different color value; the components should no longer compare equal. The component is not rendered by the editor in 0030. Use the datapack as before, and check other vanilla components if merging still fails.
+- Run the previous lazy UUID regressions as well. The 54-slot scenario can be deferred to multiplayer integration; the data model tests exercise index 53 without assuming a physical inventory capacity.
+- Build and runtime remain unverified until the Java 25 Gradle build and gameplay checks run on the user's machine.

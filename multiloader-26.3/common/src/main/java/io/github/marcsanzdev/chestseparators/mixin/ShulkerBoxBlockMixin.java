@@ -34,7 +34,8 @@ public class ShulkerBoxBlockMixin {
             if (be instanceof ShulkerBoxBlockEntity shulker && shulker.isEmpty()) {
                 boolean hasCustomData = false;
 
-                if (shulker instanceof IShulkerUUIDProvider provider && provider.getShulkerUUID() != null) {
+                if (shulker instanceof IShulkerUUIDProvider provider
+                        && (provider.getShulkerUUID() != null || !provider.getShulkerLayout().isEmpty())) {
                     hasCustomData = true;
                 }
 

@@ -3,6 +3,7 @@ package io.github.marcsanzdev.chestseparators.mixin;
 import io.github.marcsanzdev.chestseparators.access.IShulkerUUIDProvider;
 import io.github.marcsanzdev.chestseparators.access.IWhitelistProvider;
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
+import io.github.marcsanzdev.chestseparators.data.PortableShulkerLayout;
 import io.github.marcsanzdev.chestseparators.registry.ChestSeparatorsComponents;
 import java.util.Map;
 import java.util.UUID;
@@ -35,6 +36,8 @@ public abstract class BlockEntityComponentMixin {
             if (uuid != null) {
                 builder.set(ChestSeparatorsComponents.SHULKER_UUID.get(), uuid.toString());
             }
+            PortableShulkerLayout layout = shulkerProvider.getShulkerLayout();
+            if (!layout.isEmpty()) builder.set(ChestSeparatorsComponents.SHULKER_LAYOUT.get(), layout);
         }
 
         if ((Object) this instanceof IWhitelistProvider whitelistProvider) {
@@ -48,6 +51,8 @@ public abstract class BlockEntityComponentMixin {
     @Inject(method = "applyImplicitComponents", at = @At("TAIL"))
     protected void onApplyImplicitComponents(DataComponentGetter components, CallbackInfo ci) {
         if ((Object) this instanceof IShulkerUUIDProvider shulkerProvider) {
+            PortableShulkerLayout layout = components.get(ChestSeparatorsComponents.SHULKER_LAYOUT.get());
+            shulkerProvider.setShulkerLayout(layout == null ? PortableShulkerLayout.EMPTY : layout);
             String uuidStr = components.get(ChestSeparatorsComponents.SHULKER_UUID.get());
             if (uuidStr != null && !uuidStr.isEmpty()) {
                 try {

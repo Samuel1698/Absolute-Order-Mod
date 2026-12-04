@@ -1,6 +1,7 @@
 package io.github.marcsanzdev.chestseparators.mixin;
 
 import io.github.marcsanzdev.chestseparators.access.IWhitelistProvider;
+import io.github.marcsanzdev.chestseparators.access.IShulkerUUIDProvider;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.storage.ValueOutput;
 import org.spongepowered.asm.mixin.Mixin;
@@ -15,6 +16,9 @@ public abstract class BlockEntityMixin {
 
     @Inject(method = "removeComponentsFromTag", at = @At("TAIL"))
     private void onRemoveComponentsFromTag(ValueOutput view, CallbackInfo ci) {
+        if ((Object) this instanceof IShulkerUUIDProvider) {
+            view.discard("ChestSeparatorsLayout");
+        }
         if ((Object) this instanceof IWhitelistProvider) {
             view.discard("ChestSeparatorsWhitelists");
         }
