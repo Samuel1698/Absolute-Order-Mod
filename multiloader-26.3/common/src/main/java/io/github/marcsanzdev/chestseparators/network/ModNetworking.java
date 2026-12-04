@@ -109,6 +109,44 @@ public final class ModNetworking {
                     });
                 });
 
+        // Explicit legacy conversion: never infer that missing server-side visual data means no client layout.
+        NetworkManager.registerReceiver(NetworkManager.Side.C2S,
+                LegacyShulkerMigrationPayload.TYPE, LegacyShulkerMigrationPayload.CODEC, (payload, context) -> {
+                    context.queue(() -> {
+                        if (!(context.getPlayer() instanceof ServerPlayer player)) return;
+                        var menu = player.containerMenu;
+                        Level world = player.level();
+                        if (!(world instanceof ServerLevel serverLevel) || menu == null
+                                || menu == player.inventoryMenu || menu.containerId != payload.menuId()
+                                || !menu.stillValid(player)
+                                || !NetworkManager.canPlayerReceive(player, ShulkerLayoutStatePayload.TYPE)) return;
+                        for (var slot : menu.slots) {
+                            if (!(slot.container instanceof net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity box)
+                                    || !((Object) box instanceof IShulkerUUIDProvider shulker)
+                                    || world.getBlockEntity(box.getBlockPos()) != box) continue;
+                            boolean otherViewer = serverLevel.players().stream().anyMatch(other -> other != player
+                                    && other.containerMenu != null && other.containerMenu.slots.stream()
+                                            .anyMatch(otherSlot -> otherSlot.container == box));
+                            if (!io.github.marcsanzdev.chestseparators.data.LegacyShulkerMigration.canMigrate(
+                                    shulker.getShulkerUUID(), payload.editorKey(), shulker.getShulkerLayout(),
+                                    payload.layout(), box.getContainerSize(), otherViewer)) {
+                                player.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
+                                        "message.chestseparators.shulker_migration_rejected"));
+                                return;
+                            }
+                            // Only metadata changes. Contents and server-authoritative filters are untouched.
+                            // Store the layout before discarding the legacy identity; issue a new temporary key.
+                            shulker.setShulkerLayout(payload.layout().normalized());
+                            shulker.setShulkerUUID(null);
+                            NetworkManager.sendToPlayer(player, new ShulkerLayoutStatePayload(menu.containerId,
+                                    shulker.getShulkerEditorKey(), false, shulker.getShulkerLayout()));
+                            player.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
+                                    "message.chestseparators.shulker_migration_complete"));
+                            return;
+                        }
+                    });
+                });
+
         // Fills the player's inventory from the container they currently have open.
         NetworkManager.registerReceiver(
                 NetworkManager.Side.C2S, FillFromChestPayload.TYPE, FillFromChestPayload.CODEC, (payload, context) -> {

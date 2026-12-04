@@ -648,6 +648,49 @@ public class ChestConfigManager {
         return PortableShulkerLayout.fromVisual(chestOnlyVisual()).normalized();
     }
 
+    /** Read legacy visuals strictly for migration, instead of treating a failed read as an empty layout. */
+    public PortableShulkerLayout prepareLegacyShulkerMigration(UUID uuid, boolean backup) throws IOException {
+        return prepareLegacyShulkerMigration(getFileForShulker(java.util.Objects.requireNonNull(uuid)),
+                portableShulkerLayout(), backup);
+    }
+
+    static PortableShulkerLayout prepareLegacyShulkerMigration(Path path, PortableShulkerLayout visible,
+            boolean backup) throws IOException {
+        Map<Integer, int[]> visual = new HashMap<>();
+        if (!Files.notExists(path)) {
+            Path source = path;
+            if (backup) {
+                // Read the exact bytes that are backed up. Never delete or rename the legacy file.
+                source = Files.createTempFile(path.getParent(), path.getFileName().toString() + ".", ".migration-backup");
+                Files.copy(path, source, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            CompoundTag root = NbtIo.readCompressed(source, NbtAccounter.unlimitedHeap());
+            if (root == null || root.getInt("Version").orElse(1) > DATA_VERSION) {
+                throw new IOException("Unsupported legacy shulker file");
+            }
+            if (root.contains("Separators")) {
+                var separators = root.getCompound("Separators").orElseThrow(
+                        () -> new IOException("Invalid legacy separators"));
+                for (String key : separators.keySet()) {
+                    int slot;
+                    try { slot = Integer.parseInt(key); }
+                    catch (NumberFormatException e) { throw new IOException("Invalid legacy slot", e); }
+                    int[] values = separators.getIntArray(key).orElseThrow(
+                            () -> new IOException("Invalid legacy slot data"));
+                    if (values.length < 4 || values.length > SLOT_ARRAY_LEN || visual.containsKey(slot)) {
+                        throw new IOException("Invalid legacy layout data");
+                    }
+                    visual.put(slot, java.util.Arrays.copyOf(values, SLOT_ARRAY_LEN));
+                }
+            }
+        }
+        PortableShulkerLayout layout = PortableShulkerLayout.fromVisual(visual).normalized();
+        if (!layout.equals(visible.normalized())) {
+            throw new IOException("Legacy file differs from the visible layout; reopen the box");
+        }
+        return layout;
+    }
+
     public void loadShulkerConfig(UUID uuid) {
         clearCurrentConfig();
         // Preserve the server-authoritative whitelist; only update visual config from local storage.

@@ -89,6 +89,10 @@ public class ChestSeparatorsEditor {
 
     public boolean hasEditorLock = false;
 
+    private UUID armedLegacyMigration;
+    private PortableShulkerLayout armedLegacyLayout;
+    private long legacyMigrationDeadline;
+
     public boolean colorPickerModified = false;
     public int restoreColorIndex = -1;
 
@@ -910,7 +914,52 @@ public class ChestSeparatorsEditor {
         playClickSound(1.0f);
     }
 
+    /** An explicit two-key confirmation, not an automatic cleanup of unknown client-local data. */
+    public boolean handleLegacyMigrationKey(int key) {
+        if (!session.isShulkerBox || !session.shulkerStateReady || session.portableShulker
+                || session.currentShulkerUUID == null || session.isPlayerInventory
+                || session.currentState != EditorState.DRAW_LINES || session.isColorPickerOpen
+                || session.isPresetsMenuOpen || session.isDraggingLine
+                || !isShiftDown()
+                || !(InputConstants.isKeyDown(InputConstants.KEY_LCONTROL)
+                        || InputConstants.isKeyDown(InputConstants.KEY_RCONTROL))) return false;
+        if (key != InputConstants.KEY_M && (key != InputConstants.KEY_RETURN || armedLegacyMigration == null)) return false;
+        var type = io.github.marcsanzdev.chestseparators.network.LegacyShulkerMigrationPayload.TYPE;
+        if (!dev.architectury.networking.NetworkManager.canServerReceive(type)) return false;
+        var manager = ChestConfigManager.getInstance();
+        try {
+            if (key == InputConstants.KEY_M) {
+                armedLegacyLayout = manager.prepareLegacyShulkerMigration(session.currentShulkerUUID, false);
+                armedLegacyMigration = session.currentShulkerUUID;
+                legacyMigrationDeadline = System.currentTimeMillis() + 15000;
+                showStatus(Component.translatable("message.chestseparators.shulker_migration_confirm"), ChatFormatting.YELLOW);
+                return true;
+            }
+            UUID expected = armedLegacyMigration;
+            armedLegacyMigration = null;
+            if (System.currentTimeMillis() > legacyMigrationDeadline || !expected.equals(session.currentShulkerUUID)
+                    || !manager.prepareLegacyShulkerMigration(expected, false).equals(armedLegacyLayout)) {
+                showStatus(Component.translatable("message.chestseparators.shulker_migration_changed"), ChatFormatting.RED);
+                return true;
+            }
+            var layout = manager.prepareLegacyShulkerMigration(expected, true);
+            if (!layout.equals(armedLegacyLayout)) {
+                showStatus(Component.translatable("message.chestseparators.shulker_migration_changed"), ChatFormatting.RED);
+                return true;
+            }
+            dev.architectury.networking.NetworkManager.sendToServer(
+                    new io.github.marcsanzdev.chestseparators.network.LegacyShulkerMigrationPayload(
+                            accessor.getHandler().containerId, expected, layout));
+            showStatus(Component.translatable("message.chestseparators.shulker_migration_sent"), ChatFormatting.GRAY);
+        } catch (java.io.IOException | RuntimeException e) {
+            armedLegacyMigration = null;
+            showStatus(Component.translatable("message.chestseparators.shulker_migration_file_error"), ChatFormatting.RED);
+        }
+        return true;
+    }
+
     public void acceptShulkerState(ShulkerLayoutStatePayload state) {
+        armedLegacyMigration = null;
         session.currentShulkerUUID = state.editorKey();
         session.shulkerStateReady = true;
         session.portableShulker = !state.legacy();
