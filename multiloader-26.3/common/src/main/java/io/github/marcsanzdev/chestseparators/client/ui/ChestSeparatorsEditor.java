@@ -138,7 +138,9 @@ public class ChestSeparatorsEditor {
         session.isEnderChest = false;
 
         session.isShulkerBox = !session.isInventoryScreenContext && this.screen instanceof ShulkerBoxScreen;
-        session.currentShulkerUUID = session.isInventoryScreenContext ? null : ChestPosStorage.lastOpenedShulkerUUID;
+        UUID editorKey = ChestPosStorage.consumeShulkerEditorKey(accessor.getHandler().containerId);
+        session.currentShulkerUUID = !session.isShulkerBox ? null
+                : editorKey != null ? editorKey : ChestPosStorage.lastOpenedShulkerUUID;
 
         // Consume the interactBlock -> screen-init handoff: the values now live in the session, so clear
         // the shared storage here (on read) instead of in the screen's removed(). Clearing on removed()
@@ -172,6 +174,7 @@ public class ChestSeparatorsEditor {
                 io.github.marcsanzdev.chestseparators.client.ModTextures.BTN_EDIT_LINES,
                 Component.translatable("tooltip.chestseparators.edit_mode").getString(),
                 () -> {
+                    if (awaitingShulkerEditorKey()) return;
                     toggleState(EditorState.DRAW_LINES);
                     playClickSound(1.0f);
                 });
@@ -182,6 +185,7 @@ public class ChestSeparatorsEditor {
                 io.github.marcsanzdev.chestseparators.client.ModTextures.BTN_WHITELIST,
                 Component.translatable("tooltip.chestseparators.whitelist_mode").getString(),
                 () -> {
+                    if (awaitingShulkerEditorKey()) return;
                     boolean isFilterState = (session.currentState == EditorState.VIEW_GROUPS
                             || session.currentState == EditorState.SELECT_SLOTS
                             || session.currentState == EditorState.EDIT_FILTER);
@@ -253,6 +257,7 @@ public class ChestSeparatorsEditor {
                 Component.translatable("tooltip.chestseparators.desc.chest_presets").getString(),
                 () -> {
                     presetsMenu.resetView();
+                    if (awaitingShulkerEditorKey()) return;
                     boolean openingSame = session.isPresetsMenuOpen && session.presetsMenuChestMode;
                     session.presetsMenuChestMode = true;
                     session.isPresetsMenuOpen = !openingSame;
@@ -440,6 +445,10 @@ public class ChestSeparatorsEditor {
             manager.getCurrentWhitelists().clear();
         } else if (session.isShulkerBox && session.currentShulkerUUID != null) {
             manager.loadShulkerConfig(session.currentShulkerUUID);
+        } else if (awaitingShulkerEditorKey()) {
+            // Never use position-keyed files for a new-protocol shulker awaiting its editor key.
+            manager.clearCurrentConfig();
+            manager.getCurrentWhitelists().clear();
         } else if (session.isEntityChest && session.currentEntityUUID != null) {
             manager.loadEntityConfig(session.currentEntityUUID);
         } else if (session.currentChestPos != null && Minecraft.getInstance().level != null) {
@@ -883,13 +892,27 @@ public class ChestSeparatorsEditor {
         playClickSound(1.0f);
     }
 
+    private boolean awaitingShulkerEditorKey() {
+        return session.isShulkerBox && session.currentShulkerUUID == null
+                && dev.architectury.networking.NetworkManager.canServerReceive(
+                        io.github.marcsanzdev.chestseparators.network.PersistShulkerIdentityPayload.TYPE);
+    }
+
     public void saveSmart() {
         ChestConfigManager manager = ChestConfigManager.getInstance();
 
         // Container portion (chest screens only) — chest-only keys are saved to the container's store.
         if (!session.isInventoryScreenContext) {
             if (session.isShulkerBox && session.currentShulkerUUID != null) {
+                if (manager.hasShulkerCustomization() && dev.architectury.networking.NetworkManager.canServerReceive(
+                        io.github.marcsanzdev.chestseparators.network.PersistShulkerIdentityPayload.TYPE)) {
+                    dev.architectury.networking.NetworkManager.sendToServer(
+                            new io.github.marcsanzdev.chestseparators.network.PersistShulkerIdentityPayload(
+                                    accessor.getHandler().containerId, session.currentShulkerUUID));
+                }
                 manager.saveShulkerConfig(session.currentShulkerUUID);
+            } else if (awaitingShulkerEditorKey()) {
+                // A missing key must not silently save a portable layout against a block position.
             } else if (session.isEntityChest && session.currentEntityUUID != null) {
                 manager.saveEntityConfig(session.currentEntityUUID);
             } else if (session.isEnderChest) {

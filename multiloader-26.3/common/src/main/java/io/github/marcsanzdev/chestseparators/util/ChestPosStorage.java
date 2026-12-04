@@ -36,4 +36,15 @@ public class ChestPosStorage {
     // Transient storage for the incoming Shulker Box UUID received via the S2C network packet.
     // Populated precisely when the server confirms the container has been opened.
     public static UUID lastOpenedShulkerUUID = null;
+
+    // New protocol: scope the handoff to the exact menu, not the last clicked block.
+    public static int pendingShulkerMenuId = -1;
+    public static UUID pendingShulkerEditorKey;
+
+    public static UUID consumeShulkerEditorKey(int menuId) {
+        UUID key = pendingShulkerMenuId == menuId ? pendingShulkerEditorKey : null;
+        pendingShulkerMenuId = -1;
+        pendingShulkerEditorKey = null;
+        return key;
+    }
 }

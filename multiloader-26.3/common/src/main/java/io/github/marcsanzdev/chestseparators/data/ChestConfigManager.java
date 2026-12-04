@@ -700,6 +700,12 @@ public class ChestConfigManager {
         writeRawData(chestOnlyVisual(), chestOnlyWhitelists(), getFileForEntity(uuid));
     }
 
+    /** Only actual container customization warrants a persistent identity; inventory overlays do not. */
+    public boolean hasShulkerCustomization() {
+        return !chestOnlyWhitelists().isEmpty()
+                || chestOnlyVisual().values().stream().anyMatch(colors -> !isBlank(colors));
+    }
+
     public void saveShulkerConfig(UUID uuid) {
         writeRawData(chestOnlyVisual(), chestOnlyWhitelists(), getFileForShulker(uuid));
     }

@@ -7,9 +7,14 @@ import java.util.UUID;
 // without needing direct access to the modified BlockEntity class.
 public interface IShulkerUUIDProvider {
 
-    // Retrieves the UUID associated with this Shulker Box.
-    // If no UUID is currently assigned, it should generate and store a new one.
+    // Pure read of the persistent UUID. Ordinary boxes return null, including during drops.
     UUID getShulkerUUID();
+
+    // Server-only temporary key used by the editor; not exported until promoted.
+    UUID getShulkerEditorKey();
+
+    // Promote only a key issued by this block entity, after a customization is saved.
+    void persistShulkerEditorKey(UUID expected);
 
     // Restores a previously saved UUID into this Shulker Box instance.
     // Used when the block is placed back into the world from an ItemStack.
