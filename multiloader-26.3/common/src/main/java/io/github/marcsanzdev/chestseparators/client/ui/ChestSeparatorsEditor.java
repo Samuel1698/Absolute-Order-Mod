@@ -71,6 +71,8 @@ public class ChestSeparatorsEditor {
     public ToolButtonWidget fillButton;
     public ToolButtonWidget presetsButton;
     public ToolButtonWidget chestPresetsButton;
+    public ToolButtonWidget legacyUpgradeButton;
+    private final LegacyShulkerUpgradeDialog legacyUpgradeDialog = new LegacyShulkerUpgradeDialog(this);
     public final io.github.marcsanzdev.chestseparators.client.ui.screens.PresetsMenu presetsMenu =
             new io.github.marcsanzdev.chestseparators.client.ui.screens.PresetsMenu(this);
     public EditBox searchBox;
@@ -287,6 +289,12 @@ public class ChestSeparatorsEditor {
                     playClickSound(1.0f);
                 });
 
+        this.legacyUpgradeButton = new ToolButtonWidget(-1000, -1000, ModTextures.ICON_SM_UPGRADE,
+                Component.translatable("tooltip.chestseparators.upgrade_shulker").getString(),
+                this::openLegacyUpgradeDialog);
+        this.legacyUpgradeButton.texSize = 128;
+        this.legacyUpgradeButton.tintByState = true;
+
         // Smooth vector-exported icons (128px, linear-filtered via .mcmeta) for the toolbar. They are
         // single-color white glyphs tinted by the button state (light-gray / accent blue).
         ToolButtonWidget[] toolbarBtns = {
@@ -438,6 +446,7 @@ public class ChestSeparatorsEditor {
     }
 
     public void onClose() {
+        cancelLegacyUpgradeDialog();
         releaseLock();
         ChestConfigManager.getInstance().clearCurrentConfig();
         ChestConfigManager.getInstance().getCurrentWhitelists().clear();
@@ -449,7 +458,9 @@ public class ChestSeparatorsEditor {
     }
 
     public void render(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        if (renderer != null) renderer.render(context, mouseX, mouseY, delta);
+        boolean modal = isLegacyUpgradeDialogOpen();
+        if (renderer != null) renderer.render(context, modal ? -1 : mouseX, modal ? -1 : mouseY, delta);
+        if (modal) legacyUpgradeDialog.render(context, mouseX, mouseY);
     }
 
     /**
@@ -532,7 +543,7 @@ public class ChestSeparatorsEditor {
     }
 
     public boolean isEditMode() {
-        return session.currentState != EditorState.HIDDEN;
+        return session.currentState != EditorState.HIDDEN || isLegacyUpgradeDialogOpen();
     }
 
     /**
@@ -914,52 +925,134 @@ public class ChestSeparatorsEditor {
         playClickSound(1.0f);
     }
 
-    /** An explicit two-key confirmation, not an automatic cleanup of unknown client-local data. */
-    public boolean handleLegacyMigrationKey(int key) {
-        if (!session.isShulkerBox || !session.shulkerStateReady || session.portableShulker
-                || session.currentShulkerUUID == null || session.isPlayerInventory
-                || session.currentState != EditorState.DRAW_LINES || session.isColorPickerOpen
-                || session.isPresetsMenuOpen || session.isDraggingLine
-                || !isShiftDown()
-                || !(InputConstants.isKeyDown(InputConstants.KEY_LCONTROL)
-                        || InputConstants.isKeyDown(InputConstants.KEY_RCONTROL))) return false;
-        if (key != InputConstants.KEY_M && (key != InputConstants.KEY_RETURN || armedLegacyMigration == null)) return false;
-        var type = io.github.marcsanzdev.chestseparators.network.LegacyShulkerMigrationPayload.TYPE;
-        if (!dev.architectury.networking.NetworkManager.canServerReceive(type)) return false;
+    /** Only server-confirmed legacy identities qualify, never a temporary editor key. */
+    public boolean hasLegacyShulkerUpgrade() {
+        return session.isShulkerBox && session.shulkerStateReady && !session.portableShulker
+                && session.currentShulkerUUID != null && !session.isPlayerInventory
+                && dev.architectury.networking.NetworkManager.canServerReceive(
+                        io.github.marcsanzdev.chestseparators.network.LegacyShulkerMigrationPayload.TYPE);
+    }
+
+    public boolean canOpenLegacyUpgradeDialog() {
+        var client = Minecraft.getInstance();
+        return hasLegacyShulkerUpgrade() && GlobalChestConfig.isShowEditButton()
+                && client.player != null && client.gui.screen() == screen
+                && client.player.containerMenu == accessor.getHandler()
+                && (session.currentState == EditorState.HIDDEN || session.currentState == EditorState.DRAW_LINES)
+                && !session.isColorPickerOpen && !session.isPresetsMenuOpen && !session.isDraggingLine
+                && !session.hasSelectionConflict && accessor.getHandler().getCarried().isEmpty();
+    }
+
+    public boolean isLegacyUpgradeDialogOpen() {
+        return legacyUpgradeDialog.isOpen();
+    }
+
+    public void openLegacyUpgradeDialog() {
+        if (!canOpenLegacyUpgradeDialog()) return;
+        // The modal itself is explicit confirmation; it does not need the shortcut's 15s deadline.
+        if (armLegacyMigration(Long.MAX_VALUE)) {
+            // A modal must not hide real inventory stacks behind a stale transfer preview.
+            isHoveringDeposit = false;
+            isHoveringFill = false;
+            suspendDepositPreview = false;
+            previewSourceRemaining.clear();
+            previewTargetIncoming.clear();
+            legacyUpgradeDialog.open();
+            playClickSound(1.0f);
+        }
+    }
+
+    public void cancelLegacyUpgradeDialog() {
+        legacyUpgradeDialog.close();
+        clearLegacyMigration();
+    }
+
+    public void confirmLegacyUpgradeDialog() {
+        if (!legacyUpgradeDialog.isOpen()) return;
+        legacyUpgradeDialog.close();
+        if (canOpenLegacyUpgradeDialog()) {
+            confirmLegacyMigration();
+            playClickSound(1.0f);
+        } else {
+            clearLegacyMigration();
+        }
+    }
+
+    public void handleLegacyUpgradeClick(double mouseX, double mouseY, int button) {
+        legacyUpgradeDialog.click(mouseX, mouseY, button);
+    }
+
+    private void clearLegacyMigration() {
+        armedLegacyMigration = null;
+        armedLegacyLayout = null;
+        legacyMigrationDeadline = 0;
+    }
+
+    private boolean armLegacyMigration(long deadline) {
+        clearLegacyMigration();
+        try {
+            armedLegacyLayout = ChestConfigManager.getInstance()
+                    .prepareLegacyShulkerMigration(session.currentShulkerUUID, false);
+            armedLegacyMigration = session.currentShulkerUUID;
+            legacyMigrationDeadline = deadline;
+            return true;
+        } catch (java.io.IOException | RuntimeException e) {
+            clearLegacyMigration();
+            showStatus(Component.translatable("message.chestseparators.shulker_migration_file_error"), ChatFormatting.RED);
+            return false;
+        }
+    }
+
+    /** Both the shortcut and toolbar share the same snapshot, backup, and menu-scoped packet. */
+    private void confirmLegacyMigration() {
+        UUID expected = armedLegacyMigration;
+        PortableShulkerLayout expectedLayout = armedLegacyLayout;
+        long deadline = legacyMigrationDeadline;
+        clearLegacyMigration();
         var manager = ChestConfigManager.getInstance();
         try {
-            if (key == InputConstants.KEY_M) {
-                armedLegacyLayout = manager.prepareLegacyShulkerMigration(session.currentShulkerUUID, false);
-                armedLegacyMigration = session.currentShulkerUUID;
-                legacyMigrationDeadline = System.currentTimeMillis() + 15000;
-                showStatus(Component.translatable("message.chestseparators.shulker_migration_confirm"), ChatFormatting.YELLOW);
-                return true;
-            }
-            UUID expected = armedLegacyMigration;
-            armedLegacyMigration = null;
-            if (System.currentTimeMillis() > legacyMigrationDeadline || !expected.equals(session.currentShulkerUUID)
-                    || !manager.prepareLegacyShulkerMigration(expected, false).equals(armedLegacyLayout)) {
+            if (!hasLegacyShulkerUpgrade() || expected == null || System.currentTimeMillis() > deadline
+                    || !expected.equals(session.currentShulkerUUID)
+                    || !manager.prepareLegacyShulkerMigration(expected, false).equals(expectedLayout)) {
                 showStatus(Component.translatable("message.chestseparators.shulker_migration_changed"), ChatFormatting.RED);
-                return true;
+                return;
             }
             var layout = manager.prepareLegacyShulkerMigration(expected, true);
-            if (!layout.equals(armedLegacyLayout)) {
+            if (!layout.equals(expectedLayout)) {
                 showStatus(Component.translatable("message.chestseparators.shulker_migration_changed"), ChatFormatting.RED);
-                return true;
+                return;
             }
             dev.architectury.networking.NetworkManager.sendToServer(
                     new io.github.marcsanzdev.chestseparators.network.LegacyShulkerMigrationPayload(
                             accessor.getHandler().containerId, expected, layout));
             showStatus(Component.translatable("message.chestseparators.shulker_migration_sent"), ChatFormatting.GRAY);
         } catch (java.io.IOException | RuntimeException e) {
-            armedLegacyMigration = null;
             showStatus(Component.translatable("message.chestseparators.shulker_migration_file_error"), ChatFormatting.RED);
         }
-        return true;
+    }
+
+    /** Keep the original two-key shortcut as an alternative to the toolbar. */
+    public boolean handleLegacyMigrationKey(int key) {
+        if (!hasLegacyShulkerUpgrade() || session.currentState != EditorState.DRAW_LINES
+                || session.isColorPickerOpen || session.isPresetsMenuOpen || session.isDraggingLine
+                || !isShiftDown()
+                || !(InputConstants.isKeyDown(InputConstants.KEY_LCONTROL)
+                        || InputConstants.isKeyDown(InputConstants.KEY_RCONTROL))) return false;
+        if (key == InputConstants.KEY_M) {
+            if (armLegacyMigration(System.currentTimeMillis() + 15000)) {
+                showStatus(Component.translatable("message.chestseparators.shulker_migration_confirm"), ChatFormatting.YELLOW);
+            }
+            return true;
+        }
+        if (key == InputConstants.KEY_RETURN && armedLegacyMigration != null) {
+            confirmLegacyMigration();
+            return true;
+        }
+        return false;
     }
 
     public void acceptShulkerState(ShulkerLayoutStatePayload state) {
-        armedLegacyMigration = null;
+        cancelLegacyUpgradeDialog();
         session.currentShulkerUUID = state.editorKey();
         session.shulkerStateReady = true;
         session.portableShulker = !state.legacy();
@@ -1219,6 +1312,7 @@ public class ChestSeparatorsEditor {
     }
 
     public void renderNormalModeOverlay(GuiGraphicsExtractor context, int mouseX, int mouseY) {
+        if (isLegacyUpgradeDialogOpen()) return;
         if (this.renderer != null) this.renderer.renderNormalModeOverlay(context, mouseX, mouseY);
 
         // Only render the floating status message while the main editor panel is closed.
@@ -1248,6 +1342,10 @@ public class ChestSeparatorsEditor {
     }
 
     public boolean keyPressed(net.minecraft.client.input.KeyEvent input) {
+        if (isLegacyUpgradeDialogOpen()) {
+            if (input.key() == InputConstants.KEY_ESCAPE) cancelLegacyUpgradeDialog();
+            return true;
+        }
         boolean isSearchFocused = (searchBox != null && searchBox.isFocused());
         boolean isWhitelistSearchFocused = (whitelistSearchBox != null && whitelistSearchBox.isFocused());
 
@@ -1264,6 +1362,7 @@ public class ChestSeparatorsEditor {
     }
 
     public boolean charTyped(net.minecraft.client.input.CharacterEvent input) {
+        if (isLegacyUpgradeDialogOpen()) return true;
         if (session.isColorPickerOpen && screenColorPicker.charTyped(input)) return true;
         if (this.inputHandler != null) return this.inputHandler.charTyped(input);
         return false;

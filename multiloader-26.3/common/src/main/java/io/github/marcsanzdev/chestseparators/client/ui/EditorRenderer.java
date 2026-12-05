@@ -176,6 +176,11 @@ public class EditorRenderer {
             vis.add(editor.presetsButton);
         }
 
+        if (editor.legacyUpgradeButton != null && editor.hasLegacyShulkerUpgrade()) {
+            editor.legacyUpgradeButton.isDisabled = !editor.canOpenLegacyUpgradeDialog();
+            vis.add(editor.legacyUpgradeButton);
+        }
+
         int n = vis.size();
         if (n == 0) return;
 
@@ -212,7 +217,7 @@ public class EditorRenderer {
     private void parkToolbarButtons() {
         io.github.marcsanzdev.chestseparators.client.ui.widgets.ToolButtonWidget[] all = {
             editor.entryButton, editor.whitelistButton, editor.depositButton,
-            editor.fillButton, editor.presetsButton, editor.chestPresetsButton
+            editor.fillButton, editor.presetsButton, editor.chestPresetsButton, editor.legacyUpgradeButton
         };
         for (var b : all) {
             if (b != null) {

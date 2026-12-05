@@ -25,6 +25,7 @@ public class EditorInputHandler {
     private final HandledScreenAccessor accessor;
 
     private final EditorLayout layout;
+    private boolean swallowUpgradeRelease;
 
     public EditorInputHandler(
             ChestSeparatorsEditor editor,
@@ -46,6 +47,10 @@ public class EditorInputHandler {
     // "allow" boolean: true lets the vanilla handler run, false cancels it because the editor consumed it.
 
     public boolean onMouseReleased(double mouseX, double mouseY, int button) {
+        if (editor.isLegacyUpgradeDialogOpen() || (button == 0 && swallowUpgradeRelease)) {
+            if (button == 0) swallowUpgradeRelease = false;
+            return false;
+        }
         if (button == 0) editor.screenEditFilter.stopRetentionDrag();
         session.isDraggingMainScroll = false;
         session.isDraggingListScroll = false;
@@ -79,6 +84,7 @@ public class EditorInputHandler {
     }
 
     public boolean onMouseDragged(double mouseX, double mouseY, double deltaX, double deltaY) {
+        if (editor.isLegacyUpgradeDialogOpen() || swallowUpgradeRelease) return false;
         {
             if (session.currentState == EditorState.HIDDEN) return true;
 
@@ -152,6 +158,7 @@ public class EditorInputHandler {
     }
 
     public boolean onMouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (editor.isLegacyUpgradeDialogOpen()) return false;
         // The presets menu (when open, over a Load preview) grabs the wheel to scroll its
         // detail list, before the group view below it can react.
         if (session.isPresetsMenuOpen && editor.presetsMenu.mouseScrolled(mouseX, mouseY, verticalAmount)) {
@@ -292,6 +299,24 @@ public class EditorInputHandler {
      */
     public boolean handleClick(double mouseX, double mouseY, int button) {
         layout.update(screen, accessor, editor.getSidebarYOffset());
+
+        if (editor.isLegacyUpgradeDialogOpen()) {
+            if (button == 0) swallowUpgradeRelease = true;
+            editor.handleLegacyUpgradeClick(mouseX, mouseY, button);
+            return false;
+        }
+        if (GlobalChestConfig.isShowEditButton() && editor.hasLegacyShulkerUpgrade()
+                && editor.legacyUpgradeButton != null && editor.legacyUpgradeButton.isHovering(mouseX, mouseY)
+                && !session.isColorPickerOpen && session.currentState != EditorState.EDIT_FILTER
+                && !session.isPresetsMenuOpen) {
+            // Recheck the live state, not just the last rendered button's disabled flag.
+            if (button == 0) {
+                swallowUpgradeRelease = true;
+                editor.legacyUpgradeButton.isDisabled = !editor.canOpenLegacyUpgradeDialog();
+                editor.legacyUpgradeButton.mouseClicked(mouseX, mouseY, button);
+            }
+            return false;
+        }
 
         // While the color picker is open, all clicks outside it must be suppressed.
         if (session.isColorPickerOpen) {

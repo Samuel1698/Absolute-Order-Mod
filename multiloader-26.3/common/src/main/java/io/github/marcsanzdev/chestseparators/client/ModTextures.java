@@ -11,6 +11,7 @@ public class ModTextures {
     public static final Identifier ICON_SM_FILTER = Identifier.fromNamespaceAndPath(MOD_ID, "textures/gui/icon_sm_filter.png");
     public static final Identifier ICON_SM_DEPOSIT = Identifier.fromNamespaceAndPath(MOD_ID, "textures/gui/icon_sm_deposit.png");
     public static final Identifier ICON_SM_FILL = Identifier.fromNamespaceAndPath(MOD_ID, "textures/gui/icon_sm_fill.png");
+    public static final Identifier ICON_SM_UPGRADE = Identifier.fromNamespaceAndPath(MOD_ID, "textures/gui/icon_sm_upgrade.png");
     public static final Identifier ICON_SM_SAVE = Identifier.fromNamespaceAndPath(MOD_ID, "textures/gui/icon_sm_save.png");
     public static final Identifier ICON_SM_COPY = Identifier.fromNamespaceAndPath(MOD_ID, "textures/gui/icon_sm_copy.png");
     public static final Identifier ICON_SM_INV_PRESETS = Identifier.fromNamespaceAndPath(MOD_ID, "textures/gui/icon_sm_inv_presets.png");
