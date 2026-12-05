@@ -2,6 +2,7 @@ package io.github.marcsanzdev.chestseparators.client.ui;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.marcsanzdev.chestseparators.access.IWhitelistProvider;
+import io.github.marcsanzdev.chestseparators.access.IShulkerUUIDProvider;
 import io.github.marcsanzdev.chestseparators.client.EditorState;
 import io.github.marcsanzdev.chestseparators.client.ModTextures;
 import io.github.marcsanzdev.chestseparators.client.ui.screens.ScreenColorPicker;
@@ -138,8 +139,9 @@ public class ChestSeparatorsEditor {
 
         // The survival inventory screen has no container context: clear any stale chest data left in
         // ChestPosStorage. In a chest screen we keep the chest context so the edit target can toggle.
-        boolean sameShulkerMenu = this.screen instanceof ShulkerBoxScreen
-                && session.shulkerMenuId == accessor.getHandler().containerId;
+        int menuId = accessor.getHandler().containerId;
+        boolean sameShulkerMenu = !session.isInventoryScreenContext && session.isShulkerBox
+                && session.shulkerMenuId == menuId;
         if (!sameShulkerMenu || ChestPosStorage.lastClickedPos != null) {
             session.currentChestPos = session.isInventoryScreenContext ? null : ChestPosStorage.lastClickedPos;
             session.currentDimension = ChestPosStorage.lastClickedDimension;
@@ -149,11 +151,17 @@ public class ChestSeparatorsEditor {
         session.currentEntityUUID = session.isInventoryScreenContext ? null : ChestPosStorage.lastClickedEntityUUID;
         session.isEnderChest = false;
 
-        session.isShulkerBox = !session.isInventoryScreenContext && this.screen instanceof ShulkerBoxScreen;
-        int menuId = accessor.getHandler().containerId;
         var portableState = ChestPosStorage.consumeShulkerLayout(menuId);
         UUID editorKey = ChestPosStorage.consumeShulkerEditorKey(menuId);
-        if (!session.isShulkerBox || session.shulkerMenuId != menuId) {
+        // Expanded shulkers can use a generic six-row screen. The menu-scoped server packet
+        // identifies the actual shulker regardless of the GUI type, title, dye or capacity.
+        // The clicked block is only a provisional hint while waiting for the server's state.
+        var level = Minecraft.getInstance().level;
+        boolean clickedShulker = !session.isEntityChest && level != null && session.currentChestPos != null
+                && level.getBlockEntity(session.currentChestPos) instanceof IShulkerUUIDProvider;
+        session.isShulkerBox = !session.isInventoryScreenContext && (this.screen instanceof ShulkerBoxScreen
+                || sameShulkerMenu || portableState != null || editorKey != null || clickedShulker);
+        if (!session.isShulkerBox || !sameShulkerMenu) {
             session.shulkerStateReady = false;
             session.portableShulker = false;
             session.lastPortableLayout = PortableShulkerLayout.EMPTY;
@@ -477,8 +485,8 @@ public class ChestSeparatorsEditor {
             manager.loadPortableShulkerLayout(session.lastPortableLayout);
         } else if (awaitingShulkerEditorKey()) {
             // Never use position-keyed files for a new-protocol shulker awaiting its editor key.
+            // Keep server-authoritative filters that may already have arrived before screen init.
             manager.clearCurrentConfig();
-            manager.getCurrentWhitelists().clear();
         } else if (session.isShulkerBox && session.currentShulkerUUID != null) {
             manager.loadShulkerConfig(session.currentShulkerUUID);
         } else if (session.isEntityChest && session.currentEntityUUID != null) {
@@ -1028,6 +1036,14 @@ public class ChestSeparatorsEditor {
 
     public void acceptShulkerState(ShulkerLayoutStatePayload state) {
         cancelLegacyUpgradeDialog();
+        // This also handles a packet arriving after a generic-container screen initialized.
+        if (!session.isShulkerBox) releaseLock();
+        session.isShulkerBox = true;
+        session.shulkerMenuId = state.menuId();
+        session.isEnderChest = false;
+        session.isEntityChest = false;
+        session.isMinecartChest = false;
+        session.currentEntityUUID = null;
         session.currentShulkerUUID = state.editorKey();
         session.shulkerStateReady = true;
         session.portableShulker = !state.legacy();

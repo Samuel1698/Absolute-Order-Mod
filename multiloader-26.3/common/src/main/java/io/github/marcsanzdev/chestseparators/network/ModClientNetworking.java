@@ -60,9 +60,14 @@ public class ModClientNetworking {
                     context.queue(() -> {
                         var client = net.minecraft.client.Minecraft.getInstance();
                         ChestSeparatorsEditor editor = ChestSeparatorsEditor.getInstance();
-                        if (editor != null && client.player != null
-                                && client.player.containerMenu == editor.accessor.getHandler() && editor.session.isShulkerBox
+                        if (editor != null && client.player != null && client.gui.screen() == editor.screen
+                                && client.player.containerMenu == editor.accessor.getHandler()
+                                && !editor.session.isInventoryScreenContext
                                 && editor.accessor.getHandler().containerId == payload.menuId()) {
+                            // The old identity packet is also evidence of a shulker, not of a GUI type.
+                            if (editor.session.shulkerStateReady) return;
+                            editor.session.isShulkerBox = true;
+                            editor.session.shulkerMenuId = payload.menuId();
                             if (!payload.editorKey().equals(editor.session.currentShulkerUUID)) {
                                 editor.session.currentShulkerUUID = payload.editorKey();
                                 var manager = ChestConfigManager.getInstance();
@@ -83,8 +88,10 @@ public class ModClientNetworking {
                         ChestSeparatorsEditor editor = ChestSeparatorsEditor.getInstance();
                         if (editor != null && client.player != null && client.gui.screen() == editor.screen
                                 && client.player.containerMenu == editor.accessor.getHandler()
-                                && editor.session.isShulkerBox
+                                && !editor.session.isInventoryScreenContext
                                 && editor.accessor.getHandler().containerId == payload.menuId()) {
+                            // The server's menu-scoped state establishes shulker identity even on
+                            // a generic six-row screen. Do not require client-side classification.
                             editor.receiveShulkerState(payload);
                         } else {
                             ChestPosStorage.pendingShulkerLayout = payload;
