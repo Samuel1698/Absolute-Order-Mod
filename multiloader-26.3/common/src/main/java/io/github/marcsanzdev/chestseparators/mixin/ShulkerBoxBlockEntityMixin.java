@@ -3,6 +3,10 @@ package io.github.marcsanzdev.chestseparators.mixin;
 import dev.architectury.networking.NetworkManager;
 import io.github.marcsanzdev.chestseparators.access.IShulkerUUIDProvider;
 import io.github.marcsanzdev.chestseparators.network.ShulkerUUIDPayload;
+import io.github.marcsanzdev.chestseparators.network.ShulkerEditorIdentityPayload;
+import io.github.marcsanzdev.chestseparators.data.ShulkerIdentity;
+import io.github.marcsanzdev.chestseparators.data.PortableShulkerLayout;
+import io.github.marcsanzdev.chestseparators.data.PortableShulkerLayoutCodec;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
@@ -19,17 +23,26 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Injects a persistent mod UUID into each Shulker Box block entity: generated lazily on the server and
- * persisted to world NBT. On open it transmits that UUID to the opener ({@link ShulkerUUIDPayload} S2C)
- * so the client can key the shulker's local filter config; a capability check keeps vanilla-only clients
- * from receiving an unknown packet.
- */
+/** Keeps ordinary shulkers identity-free on disk and on dropped items. */
 @Mixin(ShulkerBoxBlockEntity.class)
 public abstract class ShulkerBoxBlockEntityMixin extends BlockEntity implements IShulkerUUIDProvider {
 
     @Unique
-    private UUID chestSeparatorsUUID;
+    private final ShulkerIdentity chestSeparatorsIdentity = new ShulkerIdentity();
+
+    @Unique
+    private PortableShulkerLayout chestSeparatorsLayout = PortableShulkerLayout.EMPTY;
+
+    @Override
+    public PortableShulkerLayout getShulkerLayout() {
+        return this.chestSeparatorsLayout;
+    }
+
+    @Override
+    public void setShulkerLayout(PortableShulkerLayout layout) {
+        this.chestSeparatorsLayout = java.util.Objects.requireNonNull(layout);
+        this.setChanged();
+    }
 
     public ShulkerBoxBlockEntityMixin(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -37,40 +50,48 @@ public abstract class ShulkerBoxBlockEntityMixin extends BlockEntity implements 
 
     @Override
     public UUID getShulkerUUID() {
-        if (this.chestSeparatorsUUID == null) {
-            // On the client, never generate a UUID — wait for the authoritative S2C payload.
-            if (this.level != null && this.level.isClientSide()) {
-                return null;
-            }
-            this.chestSeparatorsUUID = UUID.randomUUID();
-            this.setChanged();
-        }
-        return this.chestSeparatorsUUID;
+        return this.chestSeparatorsIdentity.persistent();
+    }
+
+    @Override
+    public UUID getShulkerEditorKey() {
+        return this.chestSeparatorsIdentity.editorKey();
+    }
+
+    @Override
+    public void persistShulkerEditorKey(UUID expected) {
+        if (this.chestSeparatorsIdentity.promote(expected)) this.setChanged();
     }
 
     @Override
     public void setShulkerUUID(UUID uuid) {
-        this.chestSeparatorsUUID = uuid;
+        this.chestSeparatorsIdentity.restore(uuid);
         this.setChanged();
     }
 
-    /** Transmits the Shulker UUID to the opening player so the editor can load its UUID-keyed local config. */
+    /** Legacy clients cannot promote a temporary key, so retain their original on-open behavior. */
     @Inject(method = "startOpen", at = @At("HEAD"))
     private void chestseparators$onShulkerOpened(ContainerUser user, CallbackInfo ci) {
         if (this.getLevel() != null
                 && !this.getLevel().isClientSide()
                 && user instanceof ServerPlayer serverPlayer
+                && !NetworkManager.canPlayerReceive(serverPlayer, ShulkerEditorIdentityPayload.TYPE)
                 && NetworkManager.canPlayerReceive(serverPlayer, ShulkerUUIDPayload.TYPE)) {
-            NetworkManager.sendToPlayer(serverPlayer, new ShulkerUUIDPayload(this.getShulkerUUID()));
+            UUID key = this.getShulkerEditorKey();
+            this.persistShulkerEditorKey(key);
+            NetworkManager.sendToPlayer(serverPlayer, new ShulkerUUIDPayload(key));
         }
     }
 
     @Inject(method = "loadAdditional", at = @At("TAIL"))
     protected void onLoadAdditional(ValueInput view, CallbackInfo ci) {
+        this.chestSeparatorsIdentity.restore(null);
+        this.chestSeparatorsLayout = view.read("ChestSeparatorsLayout", PortableShulkerLayoutCodec.CODEC)
+                .orElse(PortableShulkerLayout.EMPTY);
         view.getString("ChestSeparatorsUUID").ifPresent(uuidString -> {
             if (!uuidString.isEmpty()) {
                 try {
-                    this.chestSeparatorsUUID = UUID.fromString(uuidString);
+                    this.chestSeparatorsIdentity.restore(UUID.fromString(uuidString));
                 } catch (IllegalArgumentException ignored) {
                 }
             }
@@ -79,8 +100,10 @@ public abstract class ShulkerBoxBlockEntityMixin extends BlockEntity implements 
 
     @Inject(method = "saveAdditional", at = @At("TAIL"))
     protected void onSaveAdditional(ValueOutput view, CallbackInfo ci) {
-        if (this.chestSeparatorsUUID != null) {
-            view.putString("ChestSeparatorsUUID", this.chestSeparatorsUUID.toString());
+        UUID uuid = this.getShulkerUUID();
+        if (uuid != null) view.putString("ChestSeparatorsUUID", uuid.toString());
+        if (!this.chestSeparatorsLayout.isEmpty()) {
+            view.store("ChestSeparatorsLayout", PortableShulkerLayoutCodec.CODEC, this.chestSeparatorsLayout);
         }
     }
 }

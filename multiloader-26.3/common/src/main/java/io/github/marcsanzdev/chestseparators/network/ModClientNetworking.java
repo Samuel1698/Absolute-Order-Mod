@@ -55,6 +55,43 @@ public class ModClientNetworking {
                     });
                 });
 
+        NetworkManager.registerReceiver(NetworkManager.Side.S2C,
+                ShulkerEditorIdentityPayload.TYPE, ShulkerEditorIdentityPayload.CODEC, (payload, context) -> {
+                    context.queue(() -> {
+                        var client = net.minecraft.client.Minecraft.getInstance();
+                        ChestSeparatorsEditor editor = ChestSeparatorsEditor.getInstance();
+                        if (editor != null && client.player != null
+                                && client.player.containerMenu == editor.accessor.getHandler() && editor.session.isShulkerBox
+                                && editor.accessor.getHandler().containerId == payload.menuId()) {
+                            if (!payload.editorKey().equals(editor.session.currentShulkerUUID)) {
+                                editor.session.currentShulkerUUID = payload.editorKey();
+                                var manager = ChestConfigManager.getInstance();
+                                manager.loadShulkerConfig(payload.editorKey());
+                                manager.mirrorInventoryIntoCurrent();
+                            }
+                        } else {
+                            ChestPosStorage.pendingShulkerMenuId = payload.menuId();
+                            ChestPosStorage.pendingShulkerEditorKey = payload.editorKey();
+                        }
+                    });
+                });
+
+        NetworkManager.registerReceiver(NetworkManager.Side.S2C,
+                ShulkerLayoutStatePayload.TYPE, ShulkerLayoutStatePayload.CODEC, (payload, context) -> {
+                    context.queue(() -> {
+                        var client = net.minecraft.client.Minecraft.getInstance();
+                        ChestSeparatorsEditor editor = ChestSeparatorsEditor.getInstance();
+                        if (editor != null && client.player != null && client.gui.screen() == editor.screen
+                                && client.player.containerMenu == editor.accessor.getHandler()
+                                && editor.session.isShulkerBox
+                                && editor.accessor.getHandler().containerId == payload.menuId()) {
+                            editor.receiveShulkerState(payload);
+                        } else {
+                            ChestPosStorage.pendingShulkerLayout = payload;
+                        }
+                    });
+                });
+
         // Receives the server's response to an editor lock request.
         // On success, transitions the editor to VIEW_GROUPS mode.
         // On failure, shows an error status message and plays a rejection sound.

@@ -2,6 +2,8 @@ package io.github.marcsanzdev.chestseparators.mixin;
 
 import dev.architectury.networking.NetworkManager;
 import io.github.marcsanzdev.chestseparators.access.IWhitelistProvider;
+import io.github.marcsanzdev.chestseparators.access.IShulkerUUIDProvider;
+import io.github.marcsanzdev.chestseparators.network.ShulkerEditorIdentityPayload;
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
 import io.github.marcsanzdev.chestseparators.network.WhitelistS2CPayload;
 import java.util.HashMap;
@@ -64,10 +66,23 @@ public abstract class LootableContainerBlockEntityMixin extends BlockEntity impl
         if (cir.getReturnValue() != null
                 && this.getLevel() != null
                 && !this.getLevel().isClientSide()
-                && player instanceof ServerPlayer serverPlayer
-                && NetworkManager.canPlayerReceive(serverPlayer, WhitelistS2CPayload.TYPE)) {
-            NetworkManager.sendToPlayer(
-                    serverPlayer, new WhitelistS2CPayload(this.getBlockPos(), this.chestSeparatorsWhitelists));
+                && player instanceof ServerPlayer serverPlayer) {
+            if ((Object) this instanceof IShulkerUUIDProvider shulker) {
+                if (NetworkManager.canPlayerReceive(serverPlayer,
+                        io.github.marcsanzdev.chestseparators.network.ShulkerLayoutStatePayload.TYPE)) {
+                    NetworkManager.sendToPlayer(serverPlayer,
+                            new io.github.marcsanzdev.chestseparators.network.ShulkerLayoutStatePayload(
+                                    syncId, shulker.getShulkerEditorKey(), shulker.getShulkerUUID() != null,
+                                    shulker.getShulkerLayout()));
+                } else if (NetworkManager.canPlayerReceive(serverPlayer, ShulkerEditorIdentityPayload.TYPE)) {
+                    NetworkManager.sendToPlayer(serverPlayer,
+                            new ShulkerEditorIdentityPayload(syncId, shulker.getShulkerEditorKey()));
+                }
+            }
+            if (NetworkManager.canPlayerReceive(serverPlayer, WhitelistS2CPayload.TYPE)) {
+                NetworkManager.sendToPlayer(
+                        serverPlayer, new WhitelistS2CPayload(this.getBlockPos(), this.chestSeparatorsWhitelists));
+            }
         }
     }
 

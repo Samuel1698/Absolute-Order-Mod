@@ -65,6 +65,10 @@ public abstract class BlockDropMixin {
                 if (blockEntity instanceof IShulkerUUIDProvider provider) {
                     UUID uuid = provider.getShulkerUUID();
                     if (uuid != null) drop.set(ChestSeparatorsComponents.SHULKER_UUID.get(), uuid.toString());
+                    var layout = provider.getShulkerLayout();
+                    if (!layout.isEmpty() && drop.getItem() == blockEntity.getBlockState().getBlock().asItem()) {
+                        drop.set(ChestSeparatorsComponents.SHULKER_LAYOUT.get(), layout);
+                    }
                 }
 
                 if (blockEntity instanceof IWhitelistProvider provider) {
@@ -75,7 +79,12 @@ public abstract class BlockDropMixin {
                     if (!isStandardChest) {
                         Map<Integer, SlotWhitelist> whitelists = provider.getWhitelists();
                         if (whitelists != null && !whitelists.isEmpty()) {
-                            drop.set(ChestSeparatorsComponents.SLOT_WHITELISTS.get(), new HashMap<>(whitelists));
+                            if (blockEntity instanceof IShulkerUUIDProvider shulker && shulker.getShulkerUUID() == null) {
+                                whitelists = io.github.marcsanzdev.chestseparators.data.ShulkerFilterNormalization.normalize(whitelists);
+                            } else {
+                                whitelists = new HashMap<>(whitelists);
+                            }
+                            drop.set(ChestSeparatorsComponents.SLOT_WHITELISTS.get(), whitelists);
                         }
                     }
                 }

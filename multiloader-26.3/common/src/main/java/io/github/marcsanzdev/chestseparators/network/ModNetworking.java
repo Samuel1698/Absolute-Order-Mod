@@ -6,6 +6,7 @@ import dev.architectury.platform.Platform;
 import dev.architectury.utils.Env;
 import io.github.marcsanzdev.chestseparators.ChestSeparatorsState;
 import io.github.marcsanzdev.chestseparators.access.IWhitelistProvider;
+import io.github.marcsanzdev.chestseparators.access.IShulkerUUIDProvider;
 import io.github.marcsanzdev.chestseparators.config.GlobalChestConfig;
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
 import io.github.marcsanzdev.chestseparators.util.FilteredTransfer;
@@ -66,6 +67,86 @@ public final class ModNetworking {
             ChestSeparatorsState.LOCKED_CHESTS.values().removeIf(uuid -> uuid.equals(player.getUUID()));
             ChestSeparatorsState.INVENTORY_FILTERS.remove(player.getUUID());
         });
+
+        // Persist only the identity issued for the player's currently open physical shulker.
+        NetworkManager.registerReceiver(NetworkManager.Side.C2S,
+                PersistShulkerIdentityPayload.TYPE, PersistShulkerIdentityPayload.CODEC, (payload, context) -> {
+                    context.queue(() -> {
+                        if (!(context.getPlayer() instanceof ServerPlayer player)) return;
+                        var menu = player.containerMenu;
+                        if (menu == null || menu == player.inventoryMenu || menu.containerId != payload.menuId()
+                                || !menu.stillValid(player)) return;
+                        for (var slot : menu.slots) {
+                            if (slot.container instanceof net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity box
+                                    && (Object) box instanceof IShulkerUUIDProvider shulker
+                                    && player.level().getBlockEntity(box.getBlockPos()) == box) {
+                                shulker.persistShulkerEditorKey(payload.editorKey());
+                                break;
+                            }
+                        }
+                    });
+                });
+
+        // Save only a layout belonging to the exact, still-valid open physical shulker.
+        NetworkManager.registerReceiver(NetworkManager.Side.C2S,
+                ShulkerLayoutSavePayload.TYPE, ShulkerLayoutSavePayload.CODEC, (payload, context) -> {
+                    context.queue(() -> {
+                        if (!(context.getPlayer() instanceof ServerPlayer player)) return;
+                        var menu = player.containerMenu;
+                        if (menu == null || menu == player.inventoryMenu || menu.containerId != payload.menuId()
+                                || !menu.stillValid(player)) return;
+                        for (var slot : menu.slots) {
+                            if (slot.container instanceof net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity box
+                                    && (Object) box instanceof IShulkerUUIDProvider shulker
+                                    && player.level().getBlockEntity(box.getBlockPos()) == box
+                                    && shulker.getShulkerUUID() == null
+                                    && shulker.getShulkerEditorKey().equals(payload.editorKey())) {
+                                if (payload.layout().slots().keySet().stream().anyMatch(i -> i >= box.getContainerSize())) return;
+                                shulker.setShulkerLayout(payload.layout().normalized());
+                                break;
+                            }
+                        }
+                    });
+                });
+
+        // Explicit legacy conversion: never infer that missing server-side visual data means no client layout.
+        NetworkManager.registerReceiver(NetworkManager.Side.C2S,
+                LegacyShulkerMigrationPayload.TYPE, LegacyShulkerMigrationPayload.CODEC, (payload, context) -> {
+                    context.queue(() -> {
+                        if (!(context.getPlayer() instanceof ServerPlayer player)) return;
+                        var menu = player.containerMenu;
+                        Level world = player.level();
+                        if (!(world instanceof ServerLevel serverLevel) || menu == null
+                                || menu == player.inventoryMenu || menu.containerId != payload.menuId()
+                                || !menu.stillValid(player)
+                                || !NetworkManager.canPlayerReceive(player, ShulkerLayoutStatePayload.TYPE)) return;
+                        for (var slot : menu.slots) {
+                            if (!(slot.container instanceof net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity box)
+                                    || !((Object) box instanceof IShulkerUUIDProvider shulker)
+                                    || world.getBlockEntity(box.getBlockPos()) != box) continue;
+                            boolean otherViewer = serverLevel.players().stream().anyMatch(other -> other != player
+                                    && other.containerMenu != null && other.containerMenu.slots.stream()
+                                            .anyMatch(otherSlot -> otherSlot.container == box));
+                            var migrationLayout = io.github.marcsanzdev.chestseparators.data.LegacyShulkerMigration.resolveLayout(
+                                    shulker.getShulkerUUID(), payload.editorKey(), shulker.getShulkerLayout(),
+                                    payload.layout(), box.getContainerSize(), otherViewer);
+                            if (migrationLayout.isEmpty()) {
+                                player.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
+                                        "message.chestseparators.shulker_migration_rejected"));
+                                return;
+                            }
+                            // Only metadata changes. Contents and server-authoritative filters are untouched.
+                            // Store the layout before discarding the legacy identity; issue a new temporary key.
+                            shulker.setShulkerLayout(migrationLayout.orElseThrow());
+                            shulker.setShulkerUUID(null);
+                            NetworkManager.sendToPlayer(player, new ShulkerLayoutStatePayload(menu.containerId,
+                                    shulker.getShulkerEditorKey(), false, shulker.getShulkerLayout()));
+                            player.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
+                                    "message.chestseparators.shulker_migration_complete"));
+                            return;
+                        }
+                    });
+                });
 
         // Fills the player's inventory from the container they currently have open.
         NetworkManager.registerReceiver(
@@ -315,6 +396,8 @@ public final class ModNetworking {
         // client the same types are registered by the client-side receiver registration.
         if (Platform.getEnvironment() == Env.SERVER) {
             NetworkManager.registerS2CPayloadType(ShulkerUUIDPayload.TYPE, ShulkerUUIDPayload.CODEC);
+            NetworkManager.registerS2CPayloadType(ShulkerEditorIdentityPayload.TYPE, ShulkerEditorIdentityPayload.CODEC);
+            NetworkManager.registerS2CPayloadType(ShulkerLayoutStatePayload.TYPE, ShulkerLayoutStatePayload.CODEC);
             NetworkManager.registerS2CPayloadType(EditorLockResponsePayload.TYPE, EditorLockResponsePayload.CODEC);
             NetworkManager.registerS2CPayloadType(AutoDepositResultPayload.TYPE, AutoDepositResultPayload.CODEC);
             NetworkManager.registerS2CPayloadType(WhitelistS2CPayload.TYPE, WhitelistS2CPayload.CODEC);

@@ -12,6 +12,9 @@ import io.github.marcsanzdev.chestseparators.client.ui.widgets.ToolButtonWidget;
 import io.github.marcsanzdev.chestseparators.config.GlobalChestConfig;
 import io.github.marcsanzdev.chestseparators.data.ChestConfigManager;
 import io.github.marcsanzdev.chestseparators.data.SlotWhitelist;
+import io.github.marcsanzdev.chestseparators.data.PortableShulkerLayout;
+import io.github.marcsanzdev.chestseparators.network.ShulkerLayoutStatePayload;
+import io.github.marcsanzdev.chestseparators.network.ShulkerLayoutSavePayload;
 import io.github.marcsanzdev.chestseparators.data.ItemMatchRule;
 import io.github.marcsanzdev.chestseparators.data.ItemMatchRuleStorage;
 import io.github.marcsanzdev.chestseparators.util.ItemStackFilterMatcher;
@@ -68,6 +71,8 @@ public class ChestSeparatorsEditor {
     public ToolButtonWidget fillButton;
     public ToolButtonWidget presetsButton;
     public ToolButtonWidget chestPresetsButton;
+    public ToolButtonWidget legacyUpgradeButton;
+    private final LegacyShulkerUpgradeDialog legacyUpgradeDialog = new LegacyShulkerUpgradeDialog(this);
     public final io.github.marcsanzdev.chestseparators.client.ui.screens.PresetsMenu presetsMenu =
             new io.github.marcsanzdev.chestseparators.client.ui.screens.PresetsMenu(this);
     public EditBox searchBox;
@@ -85,6 +90,9 @@ public class ChestSeparatorsEditor {
     public static final int TOOL_ERASER_ID = -1;
 
     public boolean hasEditorLock = false;
+
+    private UUID armedLegacyMigration;
+    private PortableShulkerLayout armedLegacyLayout;
 
     public boolean colorPickerModified = false;
     public int restoreColorIndex = -1;
@@ -130,15 +138,30 @@ public class ChestSeparatorsEditor {
 
         // The survival inventory screen has no container context: clear any stale chest data left in
         // ChestPosStorage. In a chest screen we keep the chest context so the edit target can toggle.
-        session.currentChestPos = session.isInventoryScreenContext ? null : ChestPosStorage.lastClickedPos;
-        session.currentDimension = ChestPosStorage.lastClickedDimension;
+        boolean sameShulkerMenu = this.screen instanceof ShulkerBoxScreen
+                && session.shulkerMenuId == accessor.getHandler().containerId;
+        if (!sameShulkerMenu || ChestPosStorage.lastClickedPos != null) {
+            session.currentChestPos = session.isInventoryScreenContext ? null : ChestPosStorage.lastClickedPos;
+            session.currentDimension = ChestPosStorage.lastClickedDimension;
+        }
         session.isEntityChest = !session.isInventoryScreenContext && ChestPosStorage.isEntityOpened;
         session.isMinecartChest = session.isEntityChest && ChestPosStorage.isMinecartEntity;
         session.currentEntityUUID = session.isInventoryScreenContext ? null : ChestPosStorage.lastClickedEntityUUID;
         session.isEnderChest = false;
 
         session.isShulkerBox = !session.isInventoryScreenContext && this.screen instanceof ShulkerBoxScreen;
-        session.currentShulkerUUID = session.isInventoryScreenContext ? null : ChestPosStorage.lastOpenedShulkerUUID;
+        int menuId = accessor.getHandler().containerId;
+        var portableState = ChestPosStorage.consumeShulkerLayout(menuId);
+        UUID editorKey = ChestPosStorage.consumeShulkerEditorKey(menuId);
+        if (!session.isShulkerBox || session.shulkerMenuId != menuId) {
+            session.shulkerStateReady = false;
+            session.portableShulker = false;
+            session.lastPortableLayout = PortableShulkerLayout.EMPTY;
+            session.currentShulkerUUID = !session.isShulkerBox ? null
+                    : editorKey != null ? editorKey : ChestPosStorage.lastOpenedShulkerUUID;
+        }
+        session.shulkerMenuId = session.isShulkerBox ? menuId : -1;
+        if (session.isShulkerBox && portableState != null) acceptShulkerState(portableState);
 
         // Consume the interactBlock -> screen-init handoff: the values now live in the session, so clear
         // the shared storage here (on read) instead of in the screen's removed(). Clearing on removed()
@@ -172,6 +195,7 @@ public class ChestSeparatorsEditor {
                 io.github.marcsanzdev.chestseparators.client.ModTextures.BTN_EDIT_LINES,
                 Component.translatable("tooltip.chestseparators.edit_mode").getString(),
                 () -> {
+                    if (awaitingShulkerEditorKey()) return;
                     toggleState(EditorState.DRAW_LINES);
                     playClickSound(1.0f);
                 });
@@ -182,6 +206,7 @@ public class ChestSeparatorsEditor {
                 io.github.marcsanzdev.chestseparators.client.ModTextures.BTN_WHITELIST,
                 Component.translatable("tooltip.chestseparators.whitelist_mode").getString(),
                 () -> {
+                    if (awaitingShulkerEditorKey()) return;
                     boolean isFilterState = (session.currentState == EditorState.VIEW_GROUPS
                             || session.currentState == EditorState.SELECT_SLOTS
                             || session.currentState == EditorState.EDIT_FILTER);
@@ -253,6 +278,7 @@ public class ChestSeparatorsEditor {
                 Component.translatable("tooltip.chestseparators.desc.chest_presets").getString(),
                 () -> {
                     presetsMenu.resetView();
+                    if (awaitingShulkerEditorKey()) return;
                     boolean openingSame = session.isPresetsMenuOpen && session.presetsMenuChestMode;
                     session.presetsMenuChestMode = true;
                     session.isPresetsMenuOpen = !openingSame;
@@ -261,6 +287,12 @@ public class ChestSeparatorsEditor {
                     }
                     playClickSound(1.0f);
                 });
+
+        this.legacyUpgradeButton = new ToolButtonWidget(-1000, -1000, ModTextures.ICON_SM_UPGRADE,
+                Component.translatable("tooltip.chestseparators.upgrade_shulker").getString(),
+                this::openLegacyUpgradeDialog);
+        this.legacyUpgradeButton.texSize = 128;
+        this.legacyUpgradeButton.tintByState = true;
 
         // Smooth vector-exported icons (128px, linear-filtered via .mcmeta) for the toolbar. They are
         // single-color white glyphs tinted by the button state (light-gray / accent blue).
@@ -413,6 +445,7 @@ public class ChestSeparatorsEditor {
     }
 
     public void onClose() {
+        cancelLegacyUpgradeDialog();
         releaseLock();
         ChestConfigManager.getInstance().clearCurrentConfig();
         ChestConfigManager.getInstance().getCurrentWhitelists().clear();
@@ -424,7 +457,9 @@ public class ChestSeparatorsEditor {
     }
 
     public void render(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        if (renderer != null) renderer.render(context, mouseX, mouseY, delta);
+        boolean modal = isLegacyUpgradeDialogOpen();
+        if (renderer != null) renderer.render(context, modal ? -1 : mouseX, modal ? -1 : mouseY, delta);
+        if (modal) legacyUpgradeDialog.render(context, mouseX, mouseY);
     }
 
     /**
@@ -436,6 +471,12 @@ public class ChestSeparatorsEditor {
 
         // 1. Container portion (clears the working maps). The inventory screen has no container.
         if (session.isInventoryScreenContext) {
+            manager.clearCurrentConfig();
+            manager.getCurrentWhitelists().clear();
+        } else if (session.isShulkerBox && session.portableShulker && session.shulkerStateReady) {
+            manager.loadPortableShulkerLayout(session.lastPortableLayout);
+        } else if (awaitingShulkerEditorKey()) {
+            // Never use position-keyed files for a new-protocol shulker awaiting its editor key.
             manager.clearCurrentConfig();
             manager.getCurrentWhitelists().clear();
         } else if (session.isShulkerBox && session.currentShulkerUUID != null) {
@@ -501,7 +542,7 @@ public class ChestSeparatorsEditor {
     }
 
     public boolean isEditMode() {
-        return session.currentState != EditorState.HIDDEN;
+        return session.currentState != EditorState.HIDDEN || isLegacyUpgradeDialogOpen();
     }
 
     /**
@@ -883,12 +924,156 @@ public class ChestSeparatorsEditor {
         playClickSound(1.0f);
     }
 
+    /** Only server-confirmed legacy identities qualify, never a temporary editor key. */
+    public boolean hasLegacyShulkerUpgrade() {
+        return session.isShulkerBox && session.shulkerStateReady && !session.portableShulker
+                && session.currentShulkerUUID != null && !session.isPlayerInventory
+                && dev.architectury.networking.NetworkManager.canServerReceive(
+                        io.github.marcsanzdev.chestseparators.network.LegacyShulkerMigrationPayload.TYPE);
+    }
+
+    public boolean canOpenLegacyUpgradeDialog() {
+        var client = Minecraft.getInstance();
+        return hasLegacyShulkerUpgrade() && GlobalChestConfig.isShowEditButton()
+                && client.player != null && client.gui.screen() == screen
+                && client.player.containerMenu == accessor.getHandler()
+                && (session.currentState == EditorState.HIDDEN || session.currentState == EditorState.DRAW_LINES)
+                && !session.isColorPickerOpen && !session.isPresetsMenuOpen && !session.isDraggingLine
+                && !session.hasSelectionConflict && accessor.getHandler().getCarried().isEmpty();
+    }
+
+    public boolean isLegacyUpgradeDialogOpen() {
+        return legacyUpgradeDialog.isOpen();
+    }
+
+    public void openLegacyUpgradeDialog() {
+        if (!canOpenLegacyUpgradeDialog()) return;
+        if (armLegacyMigration()) {
+            // A modal must not hide real inventory stacks behind a stale transfer preview.
+            isHoveringDeposit = false;
+            isHoveringFill = false;
+            suspendDepositPreview = false;
+            previewSourceRemaining.clear();
+            previewTargetIncoming.clear();
+            legacyUpgradeDialog.open();
+            playClickSound(1.0f);
+        }
+    }
+
+    public void cancelLegacyUpgradeDialog() {
+        legacyUpgradeDialog.close();
+        clearLegacyMigration();
+    }
+
+    public void confirmLegacyUpgradeDialog() {
+        if (!legacyUpgradeDialog.isOpen()) return;
+        legacyUpgradeDialog.close();
+        if (canOpenLegacyUpgradeDialog()) {
+            confirmLegacyMigration();
+            playClickSound(1.0f);
+        } else {
+            clearLegacyMigration();
+        }
+    }
+
+    public void handleLegacyUpgradeClick(double mouseX, double mouseY, int button) {
+        legacyUpgradeDialog.click(mouseX, mouseY, button);
+    }
+
+    private void clearLegacyMigration() {
+        armedLegacyMigration = null;
+        armedLegacyLayout = null;
+    }
+
+    private boolean armLegacyMigration() {
+        clearLegacyMigration();
+        try {
+            armedLegacyLayout = ChestConfigManager.getInstance()
+                    .prepareLegacyShulkerMigration(session.currentShulkerUUID, false);
+            armedLegacyMigration = session.currentShulkerUUID;
+            return true;
+        } catch (java.io.IOException | RuntimeException e) {
+            clearLegacyMigration();
+            showStatus(Component.translatable("message.chestseparators.shulker_migration_file_error"), ChatFormatting.RED);
+            return false;
+        }
+    }
+
+    /** Confirm the dialog snapshot, back up the legacy file, and submit the menu-scoped packet. */
+    private void confirmLegacyMigration() {
+        UUID expected = armedLegacyMigration;
+        PortableShulkerLayout expectedLayout = armedLegacyLayout;
+        clearLegacyMigration();
+        var manager = ChestConfigManager.getInstance();
+        try {
+            if (!hasLegacyShulkerUpgrade() || expected == null
+                    || !expected.equals(session.currentShulkerUUID)
+                    || !manager.prepareLegacyShulkerMigration(expected, false).equals(expectedLayout)) {
+                showStatus(Component.translatable("message.chestseparators.shulker_migration_changed"), ChatFormatting.RED);
+                return;
+            }
+            var layout = manager.prepareLegacyShulkerMigration(expected, true);
+            if (!layout.equals(expectedLayout)) {
+                showStatus(Component.translatable("message.chestseparators.shulker_migration_changed"), ChatFormatting.RED);
+                return;
+            }
+            dev.architectury.networking.NetworkManager.sendToServer(
+                    new io.github.marcsanzdev.chestseparators.network.LegacyShulkerMigrationPayload(
+                            accessor.getHandler().containerId, expected, layout));
+            showStatus(Component.translatable("message.chestseparators.shulker_migration_sent"), ChatFormatting.GRAY);
+        } catch (java.io.IOException | RuntimeException e) {
+            showStatus(Component.translatable("message.chestseparators.shulker_migration_file_error"), ChatFormatting.RED);
+        }
+    }
+
+    public void acceptShulkerState(ShulkerLayoutStatePayload state) {
+        cancelLegacyUpgradeDialog();
+        session.currentShulkerUUID = state.editorKey();
+        session.shulkerStateReady = true;
+        session.portableShulker = !state.legacy();
+        session.lastPortableLayout = state.layout();
+    }
+
+    /** Late open packet: replace only the visual working copy and restore inventory decorations. */
+    public void receiveShulkerState(ShulkerLayoutStatePayload state) {
+        acceptShulkerState(state);
+        var manager = ChestConfigManager.getInstance();
+        if (session.portableShulker) manager.loadPortableShulkerLayout(state.layout());
+        else manager.loadShulkerConfig(state.editorKey());
+        manager.mirrorInventoryIntoCurrent();
+    }
+
+    private boolean awaitingShulkerEditorKey() {
+        if (!session.isShulkerBox) return false;
+        if (dev.architectury.networking.NetworkManager.canServerReceive(ShulkerLayoutSavePayload.TYPE)) {
+            return !session.shulkerStateReady;
+        }
+        return session.currentShulkerUUID == null && dev.architectury.networking.NetworkManager.canServerReceive(
+                        io.github.marcsanzdev.chestseparators.network.PersistShulkerIdentityPayload.TYPE);
+    }
+
     public void saveSmart() {
         ChestConfigManager manager = ChestConfigManager.getInstance();
 
         // Container portion (chest screens only) — chest-only keys are saved to the container's store.
         if (!session.isInventoryScreenContext) {
-            if (session.isShulkerBox && session.currentShulkerUUID != null) {
+            if (awaitingShulkerEditorKey()) {
+                // Do not save an uninitialized layout or fall back to a position-keyed file.
+            } else if (session.isShulkerBox && session.portableShulker) {
+                var layout = manager.portableShulkerLayout();
+                if (!layout.equals(session.lastPortableLayout.normalized())
+                        && dev.architectury.networking.NetworkManager.canServerReceive(ShulkerLayoutSavePayload.TYPE)) {
+                    dev.architectury.networking.NetworkManager.sendToServer(new ShulkerLayoutSavePayload(
+                            accessor.getHandler().containerId, session.currentShulkerUUID, layout));
+                    session.lastPortableLayout = layout;
+                }
+            } else if (session.isShulkerBox && session.currentShulkerUUID != null) {
+                if (manager.hasShulkerCustomization() && dev.architectury.networking.NetworkManager.canServerReceive(
+                        io.github.marcsanzdev.chestseparators.network.PersistShulkerIdentityPayload.TYPE)) {
+                    dev.architectury.networking.NetworkManager.sendToServer(
+                            new io.github.marcsanzdev.chestseparators.network.PersistShulkerIdentityPayload(
+                                    accessor.getHandler().containerId, session.currentShulkerUUID));
+                }
                 manager.saveShulkerConfig(session.currentShulkerUUID);
             } else if (session.isEntityChest && session.currentEntityUUID != null) {
                 manager.saveEntityConfig(session.currentEntityUUID);
@@ -1102,6 +1287,7 @@ public class ChestSeparatorsEditor {
     }
 
     public void renderNormalModeOverlay(GuiGraphicsExtractor context, int mouseX, int mouseY) {
+        if (isLegacyUpgradeDialogOpen()) return;
         if (this.renderer != null) this.renderer.renderNormalModeOverlay(context, mouseX, mouseY);
 
         // Only render the floating status message while the main editor panel is closed.
@@ -1131,6 +1317,10 @@ public class ChestSeparatorsEditor {
     }
 
     public boolean keyPressed(net.minecraft.client.input.KeyEvent input) {
+        if (isLegacyUpgradeDialogOpen()) {
+            if (input.key() == InputConstants.KEY_ESCAPE) cancelLegacyUpgradeDialog();
+            return true;
+        }
         boolean isSearchFocused = (searchBox != null && searchBox.isFocused());
         boolean isWhitelistSearchFocused = (whitelistSearchBox != null && whitelistSearchBox.isFocused());
 
@@ -1147,6 +1337,7 @@ public class ChestSeparatorsEditor {
     }
 
     public boolean charTyped(net.minecraft.client.input.CharacterEvent input) {
+        if (isLegacyUpgradeDialogOpen()) return true;
         if (session.isColorPickerOpen && screenColorPicker.charTyped(input)) return true;
         if (this.inputHandler != null) return this.inputHandler.charTyped(input);
         return false;
