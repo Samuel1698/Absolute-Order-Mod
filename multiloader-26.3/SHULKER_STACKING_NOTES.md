@@ -71,3 +71,10 @@ The pure Java identity lifecycle can be checked independently of Minecraft. JUni
 - No client, network format, item contents, filters, capacity, maximum stack size, or UI wording changes. Existing portable visuals may not appear in a hybrid box's legacy editor until successful upgrade; the acknowledgement loads the preserved layout. Old local files and backups are retained. Conflicting nonempty layouts remain blocked and need deliberate resolution, not automatic deletion.
 - Regression: use the reported box or generate a disposable hybrid box with `/give @s minecraft:shulker_box[minecraft:max_stack_size=64,chestseparators:shulker_uuid="a6dd2a62-b4fc-42b9-9f7a-459c2db6fd1b",chestseparators:shulker_layout={"0":[-65536,0,0,0,0,1,0,0,0]}] 1` (use an unused UUID for a missing-local-file test). Upgrade, verify the red edge appears after acknowledgement and UUID is gone on break, and verify stacking with a box of equal normalized layout and components. Check ordinary legacy migration, conflicting nonempty layouts, other viewers, and out-of-capacity data remain protected.
 - Pure Java model tested independently; full Java 25 build and Minecraft gameplay remain for user verification. Version stays 2.2.0-fork.1 during development.
+
+# Patch 0037 — Release preparation
+
+- The user confirmed the 0036 hybrid migration fix worked. Earlier singleplayer stacking, editor, migration and upgrade-button regressions passed. Expanded 54-slot shulkers, dedicated-server synchronization and mixed-version login remain final integration checks.
+- Bump only the 26.3 module to 2.3.0-fork.1 and update release documentation. No Java source, components, dependencies, UI, network, or other Minecraft modules changed. The existing MIT license packaging is retained.
+- The migration button is the only supported migration trigger; the shortcut instructions in earlier historical sections are obsolete. See the current root `FORK_RELEASE_26_3.md` for upgrade, backup, and rollback guidance.
+- Final Java 25 build and standalone multiplayer testing remain pending.
