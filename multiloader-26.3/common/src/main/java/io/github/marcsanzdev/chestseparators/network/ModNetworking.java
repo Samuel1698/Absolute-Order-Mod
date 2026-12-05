@@ -127,16 +127,17 @@ public final class ModNetworking {
                             boolean otherViewer = serverLevel.players().stream().anyMatch(other -> other != player
                                     && other.containerMenu != null && other.containerMenu.slots.stream()
                                             .anyMatch(otherSlot -> otherSlot.container == box));
-                            if (!io.github.marcsanzdev.chestseparators.data.LegacyShulkerMigration.canMigrate(
+                            var migrationLayout = io.github.marcsanzdev.chestseparators.data.LegacyShulkerMigration.resolveLayout(
                                     shulker.getShulkerUUID(), payload.editorKey(), shulker.getShulkerLayout(),
-                                    payload.layout(), box.getContainerSize(), otherViewer)) {
+                                    payload.layout(), box.getContainerSize(), otherViewer);
+                            if (migrationLayout.isEmpty()) {
                                 player.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
                                         "message.chestseparators.shulker_migration_rejected"));
                                 return;
                             }
                             // Only metadata changes. Contents and server-authoritative filters are untouched.
                             // Store the layout before discarding the legacy identity; issue a new temporary key.
-                            shulker.setShulkerLayout(payload.layout().normalized());
+                            shulker.setShulkerLayout(migrationLayout.orElseThrow());
                             shulker.setShulkerUUID(null);
                             NetworkManager.sendToPlayer(player, new ShulkerLayoutStatePayload(menu.containerId,
                                     shulker.getShulkerEditorKey(), false, shulker.getShulkerLayout()));
