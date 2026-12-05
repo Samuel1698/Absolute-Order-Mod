@@ -93,7 +93,6 @@ public class ChestSeparatorsEditor {
 
     private UUID armedLegacyMigration;
     private PortableShulkerLayout armedLegacyLayout;
-    private long legacyMigrationDeadline;
 
     public boolean colorPickerModified = false;
     public int restoreColorIndex = -1;
@@ -949,8 +948,7 @@ public class ChestSeparatorsEditor {
 
     public void openLegacyUpgradeDialog() {
         if (!canOpenLegacyUpgradeDialog()) return;
-        // The modal itself is explicit confirmation; it does not need the shortcut's 15s deadline.
-        if (armLegacyMigration(Long.MAX_VALUE)) {
+        if (armLegacyMigration()) {
             // A modal must not hide real inventory stacks behind a stale transfer preview.
             isHoveringDeposit = false;
             isHoveringFill = false;
@@ -985,16 +983,14 @@ public class ChestSeparatorsEditor {
     private void clearLegacyMigration() {
         armedLegacyMigration = null;
         armedLegacyLayout = null;
-        legacyMigrationDeadline = 0;
     }
 
-    private boolean armLegacyMigration(long deadline) {
+    private boolean armLegacyMigration() {
         clearLegacyMigration();
         try {
             armedLegacyLayout = ChestConfigManager.getInstance()
                     .prepareLegacyShulkerMigration(session.currentShulkerUUID, false);
             armedLegacyMigration = session.currentShulkerUUID;
-            legacyMigrationDeadline = deadline;
             return true;
         } catch (java.io.IOException | RuntimeException e) {
             clearLegacyMigration();
@@ -1003,15 +999,14 @@ public class ChestSeparatorsEditor {
         }
     }
 
-    /** Both the shortcut and toolbar share the same snapshot, backup, and menu-scoped packet. */
+    /** Confirm the dialog snapshot, back up the legacy file, and submit the menu-scoped packet. */
     private void confirmLegacyMigration() {
         UUID expected = armedLegacyMigration;
         PortableShulkerLayout expectedLayout = armedLegacyLayout;
-        long deadline = legacyMigrationDeadline;
         clearLegacyMigration();
         var manager = ChestConfigManager.getInstance();
         try {
-            if (!hasLegacyShulkerUpgrade() || expected == null || System.currentTimeMillis() > deadline
+            if (!hasLegacyShulkerUpgrade() || expected == null
                     || !expected.equals(session.currentShulkerUUID)
                     || !manager.prepareLegacyShulkerMigration(expected, false).equals(expectedLayout)) {
                 showStatus(Component.translatable("message.chestseparators.shulker_migration_changed"), ChatFormatting.RED);
@@ -1029,26 +1024,6 @@ public class ChestSeparatorsEditor {
         } catch (java.io.IOException | RuntimeException e) {
             showStatus(Component.translatable("message.chestseparators.shulker_migration_file_error"), ChatFormatting.RED);
         }
-    }
-
-    /** Keep the original two-key shortcut as an alternative to the toolbar. */
-    public boolean handleLegacyMigrationKey(int key) {
-        if (!hasLegacyShulkerUpgrade() || session.currentState != EditorState.DRAW_LINES
-                || session.isColorPickerOpen || session.isPresetsMenuOpen || session.isDraggingLine
-                || !isShiftDown()
-                || !(InputConstants.isKeyDown(InputConstants.KEY_LCONTROL)
-                        || InputConstants.isKeyDown(InputConstants.KEY_RCONTROL))) return false;
-        if (key == InputConstants.KEY_M) {
-            if (armLegacyMigration(System.currentTimeMillis() + 15000)) {
-                showStatus(Component.translatable("message.chestseparators.shulker_migration_confirm"), ChatFormatting.YELLOW);
-            }
-            return true;
-        }
-        if (key == InputConstants.KEY_RETURN && armedLegacyMigration != null) {
-            confirmLegacyMigration();
-            return true;
-        }
-        return false;
     }
 
     public void acceptShulkerState(ShulkerLayoutStatePayload state) {

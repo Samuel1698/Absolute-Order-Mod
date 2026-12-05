@@ -184,8 +184,6 @@ public class EditorInputHandler {
             if (editor.presetsMenu.keyPressed(input)) return true;
         }
 
-        if (editor.handleLegacyMigrationKey(input.key())) return true;
-
         boolean isControlDown = InputConstants.isKeyDown(InputConstants.KEY_LCONTROL)
                 || InputConstants.isKeyDown(InputConstants.KEY_RCONTROL);
 
